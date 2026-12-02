@@ -2,6 +2,14 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.13] - 2026-12-02
+
+74 tools. One tool description.
+
+### Changed
+
+- `get_tokenized_stocks` names the pool fee fields the answer carries since 2 December 2026: every wrapper comes with `pool_fee_pct` (the swap fee in percent of the pool that carries its premium, null when it is not on file) and `premium_beyond_fee_pct` (the part of its premium beyond that fee, 0 inside it), because a gap inside a pool's own fee cannot be traded: a buyer pays the fee on top of the price. The recorded `premium_pct` is unchanged.
+
 ## [1.1.12] - 2026-11-24
 
 74 tools. Three tool descriptions.
