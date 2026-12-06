@@ -185,6 +185,46 @@ check("get_venue_markets(limit=60)", !venuesMore.isError && (JSON.parse(venuesMo
 const movers = await call("get_top_movers");
 check("get_top_movers", !movers.isError && movers.text.includes("biggestOi24h"), "");
 
+/* 1.1.14: the first pages that were missing. The quantum answer grows with every spent output of the newest snapshot
+ * (88,000 characters on 6 Dec 2026); the leverage change log's head can be one morning of size edits; FX is a market
+ * of two letters the tradfi tool's pattern refused. */
+const quantum = await call("get_quantum_exposure");
+const quantumBody = quantum.isError ? {} : JSON.parse(quantum.text);
+const quantumEvents = quantumBody.latest?.movement_events;
+const quantumCut = (quantumBody.trimmed ?? []).find((c) => c.field === "latest.movement_events");
+check(
+  "get_quantum_exposure default is a first page with the totals whole",
+  !quantum.isError && Array.isArray(quantumEvents) && quantumEvents.length <= 10 && (quantumCut ? quantumCut.returned === quantumEvents.length && quantumCut.total > 10 : true) && typeof quantumBody.movement_since_recording === "object" && Array.isArray(quantumBody.movement_days) && Array.isArray(quantumBody.series),
+  `events=${quantumEvents?.length} of ${quantumCut?.total ?? quantumEvents?.length}, ${quantum.text.length} chars`,
+);
+/* The day's row of movement_days counts every spent output of the newest snapshot: the page is the first 10 of them,
+ * or all of them on a day with fewer. */
+const quantumDay = (quantumBody.movement_days ?? []).find((d) => d.date === quantumBody.latest?.date);
+check("get_quantum_exposure page agrees with the day's count", !quantum.isError && (quantumEvents?.length ?? -1) === Math.min(10, quantumDay?.outputs ?? 0) && (quantumCut ? quantumCut.total === quantumDay?.outputs : true), `day=${quantumDay?.outputs ?? 0}`);
+const quantumMore = await call("get_quantum_exposure", { limit: 50 });
+const quantumMoreEvents = quantumMore.isError ? [] : JSON.parse(quantumMore.text).latest?.movement_events ?? [];
+check("get_quantum_exposure(limit=50)", !quantumMore.isError && !quantumMore.text.startsWith('{"truncated":true') && quantumMoreEvents.length === Math.min(50, quantumDay?.outputs ?? 0) && JSON.stringify(quantumMoreEvents.slice(0, quantumEvents?.length ?? 0)) === JSON.stringify(quantumEvents ?? []) && quantumMore.text.length <= 70_000, `events=${quantumMoreEvents.length}, ${quantumMore.text.length} chars`);
+
+const tiers = await call("get_leverage_tiers");
+const tiersWhole = await call("get_leverage_tiers", { limit: 300 });
+const tiersPage = tiers.isError ? [] : JSON.parse(tiers.text).changes ?? [];
+const tiersLog = tiersWhole.isError ? [] : JSON.parse(tiersWhole.text).changes ?? [];
+const isMove = (r) => r.kind === "max_leverage_change";
+const movesAll = tiersLog.filter(isMove).length;
+const movesWanted = tiersLog.length <= 30 ? movesAll : Math.min(movesAll, Math.max(15, 30 - (tiersLog.length - movesAll)));
+const tiersIds = new Set(tiersPage.map((r) => JSON.stringify(r)));
+check(
+  "get_leverage_tiers default keeps the change log's share of leverage moves, in the list's order",
+  !tiers.isError && !tiersWhole.isError && tiersPage.length === Math.min(30, tiersLog.length) && tiersPage.filter(isMove).length === movesWanted && JSON.stringify(tiersLog.filter((r) => tiersIds.has(JSON.stringify(r)))) === JSON.stringify(tiersPage),
+  `page=${tiersPage.length} of ${tiersLog.length}, moves=${tiersPage.filter(isMove).length} of ${movesAll}`,
+);
+
+const fx = await call("get_tradfi_board", { market: "fx" });
+const fxBody = fx.isError ? {} : JSON.parse(fx.text);
+const fxRows = fxBody.rows;
+const fxOnBoard = (fxBody.by_market ?? []).find((m) => m.market === "FX")?.count ?? 0;
+check("get_tradfi_board(market=fx) is taken and returns the board's FX contracts", !fx.isError && Array.isArray(fxRows) && Array.isArray(fxBody.by_market) && fxRows.length === Math.min(30, fxOnBoard) && fxRows.every((r) => r.market === "FX"), `rows=${fxRows?.length} of ${fxOnBoard} on the board${fx.isError ? ` · ${fx.text.slice(0, 80)}` : ""}`);
+
 child.kill();
 
 /* 1.0.0 (SDK 2.x): the same server answers the 2026-07-28 revision. A second process, because the opening exchange

@@ -2,6 +2,24 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.14] - 2026-12-06
+
+74 tools. Two first pages, one input fixed and seven tool descriptions.
+
+### Changed
+
+- `get_quantum_exposure` returns a first page of the newest snapshot's spent outputs: the first 10 of `latest.movement_events` in block order, `limit` (up to 50) for more, the cut named in `trimmed`. The tool had no input and returned every event: with the 99 spent outputs of the snapshot of 6 December 2026 the answer was 88,000 characters, and some fifteen more would have left nothing but the ceiling note. `movement_since_recording`, `movement_days` and `series` are whole in every answer. The description says what the three movement fields hold and that a spent output is a fact of the chain: the answer names no owner, no reason and no sale, and a spend is not evidence of a quantum attack.
+- `get_leverage_tiers` shortens the change log the way the site's own table does: of a shortened list up to half the rows are moves of max leverage and the rest the newest other edits, each kind taking the room the other leaves, in the list's own order. Until now the page was the newest 30 rows, and on 6 December 2026 those were one morning's size edits with no leverage move among them. The description names the change log's fields (`kind`, `changed`, `cap_before`, `cap_after`, `cap_currency`, `changes_7d`, `changes_7d_size_only`) and the unit of a tier's floor and cap (`source_note` in the answer names the venues of each kind), and says that a row is the difference between two daily readings of a venue's ladder and states no reason. The venue examples no longer read as the whole list of venues.
+- `get_theme_indices` describes the seven indices the answer holds (AI, RWA, DePIN, meme, L1, L2, DeFi), the dated basket log (`basket_log`) and the retired themes (`retired`). It still said eight indices and named the quantum theme, which was retired on 6 December 2026.
+- `get_borrow_rates` describes the carry table as the answer carries it: the two basis trades a borrow rate belongs to (`carry_long_spot_pct`, `carry_short_spot_pct`), `carry_pct` as the larger of them with `carry_trade` naming it, what the figure does not count, and `carry_note` for the definitions. The venues are no longer named by hand: the answer names each.
+- `get_new_listings` names `last_scan_at` and `scans`: the newest scan an exchange answered and each exchange's own, so an exchange that did not answer the last scan can be told from one that listed nothing.
+- `get_coinbase_premium` names `fx_basis` on the kimchi and Turkey daily rows, the way a row's price was put into dollars, and says that rows of different bases are not compared with each other.
+- `get_tradfi_board` names every market the board files a contract under: `TW_EQUITY` (Taiwanese equities, on Binance since 3 December 2026), `FX` and `OTHER` join the list, and the title says currency perps as well.
+
+### Fixed
+
+- `get_tradfi_board` takes `market: "FX"`. The parameter's pattern asked for three letters at least and refused it.
+
 ## [1.1.13] - 2026-12-02
 
 74 tools. One tool description.

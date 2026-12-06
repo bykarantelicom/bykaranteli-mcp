@@ -218,6 +218,24 @@ function okDetail(name: CompactToolName, detail: Detail, page: unknown): ToolRes
   return ok(wantsCompact(detail) ? compactValue(page, COMPACT_RULES[name]).value : page);
 }
 
+/** The first page of the leverage change log (1.1.14). The route's list is newest first, and a day of size edits can
+ * fill its whole head: up to half of the n rows are moves of max leverage and the rest the newest other edits, each
+ * kind taking the room the other leaves unused, and the rows keep the route's order. The shares are those of the
+ * site's own list (web: leverage-view.ts sharedChangeLog); a test of the web holds the two together, so the page and
+ * the tool shorten one list the same way. */
+function sharedChanges(rows: unknown[], n: number): unknown[] {
+  if (rows.length <= n) return rows;
+  const isMove = (r: unknown): boolean => isRec(r) && r.kind === "max_leverage_change";
+  const moves = rows.filter(isMove).length;
+  const others = rows.length - moves;
+  const nMoves = Math.min(moves, Math.max(Math.floor(n / 2), n - others));
+  const nOthers = Math.min(others, n - nMoves);
+  /* By position: the first nMoves moves and the first nOthers other edits, as the list has them. */
+  let seenMoves = 0;
+  let seenOthers = 0;
+  return rows.filter((r) => (isMove(r) ? seenMoves++ < nMoves : seenOthers++ < nOthers));
+}
+
 /** The newest `days` distinct dates of rows carrying a `date` field, in the route's order. */
 function newestDates(rows: unknown[], days: number): Set<string> {
   const dates = [...new Set(rows.map((r) => (isRec(r) ? String(r.date) : "")))].filter(Boolean).sort().reverse();
@@ -645,7 +663,7 @@ server.registerTool(
   {
     title: "Coinbase Premium (US demand gauge) + carry yield",
     description:
-      "Call this when the user asks whether US investors are buying or selling Bitcoin or Ethereum, about the Coinbase Premium, or what the cash-and-carry basis trade pays. Returns the latest daily premium in percent, 7-day average, same-sign streak, the last 30 days, and annualized quarterly carry yields. History since 2017; positive premium = US buying pressure. The kimchi and Turkey premium daily rows cover the last 7 days; pass days (up to 90) for more.",
+      "Call this when the user asks whether US investors are buying or selling Bitcoin or Ethereum, about the Coinbase Premium, or what the cash-and-carry basis trade pays. Returns the latest daily premium in percent, 7-day average, same-sign streak, the last 30 days, and annualized quarterly carry yields. History since 2017; positive premium = US buying pressure. The kimchi and Turkey premium daily rows cover the last 7 days; pass days (up to 90) for more. Each of those rows carries fx_basis, the way its price was put into dollars: rows of different bases are not compared with each other, and kimchi.note in the answer has the dates each conversion covers.",
     inputSchema: {
       days: z.coerce.number().int().min(1).max(90).optional().describe("Optional. Days of kimchi and Turkey premium daily rows, newest first (default 7, up to 90)."),
     },
@@ -969,13 +987,23 @@ server.registerTool(
   {
     title: "Quantum-exposed Bitcoin (daily first-party measurement)",
     description:
-      "Call this when the user asks how much Bitcoin is vulnerable to a quantum computer, about quantum-exposed supply, P2PK coins, or Satoshi-era exposure. Returns the latest daily measurement from ByKaranteli's own Bitcoin Core node: exposed BTC and its share of held value and UTXO count, composition by script family, dormancy cohorts, the dormant-P2PK watch set, and provenance hashes (base_height, base_hash, txoutset_hash) so any figure can be re-verified against any node.",
-    inputSchema: {},
+      "Call this when the user asks how much Bitcoin is vulnerable to a quantum computer, about quantum-exposed supply, P2PK coins or Satoshi-era exposure, or whether old exposed coins moved. Returns the latest daily measurement from ByKaranteli's own Bitcoin Core node: exposed BTC and its share of held value and UTXO count, composition by script family, dormancy cohorts, the dormant-P2PK watch set, and provenance hashes (base_height, base_hash, txoutset_hash) so any figure can be re-verified against any node. What left the watch set is read from the record: movement_since_recording (the outputs and BTC spent since recording began, and in the last seven calendar days), movement_days (one row per snapshot day with a spend) and latest.movement_events (the outputs spent in the newest snapshot only, empty again the day after). Without limit the first 10 of those events in block order; pass limit (up to 50) for more. A spent output is a fact of the chain: the answer names no owner, no reason and no sale, and a spend is not evidence of a quantum attack.",
+    inputSchema: {
+      limit: z.coerce.number().int().min(1).max(50).optional().describe("Optional. Spent outputs of the newest snapshot (latest.movement_events) to return, in block order (default 10, up to 50)."),
+    },
     annotations: READ_ONLY,
   },
-  async () => {
+  async ({ limit }: { limit?: number }) => {
     try {
-      return ok(withProvenance(await fetchJson("/api/public/quantum"), "/api/public/quantum"));
+      /* 1.1.14: an event carries its outpoint, the spending transaction and the alert sentence, 732 characters. The
+       * 99 spent outputs of the snapshot of 6 Dec 2026 made an answer of 88,000 characters, and 115 would have left
+       * nothing but the ceiling note on a tool that had no parameter to narrow it. The days and the totals are whole
+       * in every answer. The limit stops at 50: 100 events were 89,000 characters on that day, and the daily series
+       * adds a row of 110 characters every day; movement_days counts what a page leaves out. */
+      return ok(compact(await fetchJson("/api/public/quantum"), "/api/public/quantum", (rec, t) => {
+        if (!isRec(rec.latest)) return;
+        rec.latest = { ...rec.latest, movement_events: t.head(rec.latest.movement_events, limit ?? 10, "latest.movement_events", "pass limit up to 50; movement_days counts every spent output of a day") };
+      }));
     } catch (err) {
       return fail(err);
     }
@@ -1008,9 +1036,13 @@ server.registerTool(
 server.registerTool(
   "get_theme_indices",
   {
-    title: "Crypto narrative indices (AI, RWA, DePIN, meme, L1, L2, DeFi, quantum)",
+    /* The title's list and the count word are the web's live list (web/src/lib/themes.ts): the web's bridge test
+     * reads this title and description back against the text it builds from that list, so a theme that joins or
+     * leaves fails there until the two follow. The clause "rotation between ..." is typed by hand on both sides
+     * (1.1.14: the quantum theme was retired on 6 Dec 2026 and the membership of a basket is dated). */
+    title: "Crypto narrative indices (AI, RWA, DePIN, meme, L1, L2, DeFi)",
     description:
-      "Call this when the user asks which crypto narrative or sector is leading, about rotation between AI, RWA, DePIN, memecoins, layer 1, layer 2, DeFi or quantum coins, or for a theme index. Returns eight equal-weight fixed-basket indices rebased to 100 on 2025-01-01 with 1d/7d/30d/90d/YTD returns, vs BTC, and the member lists; daily points are omitted unless include_points is true.",
+      "Call this when the user asks which crypto narrative or sector is leading, about rotation between AI, RWA, DePIN, memecoins, layer 1, layer 2, or DeFi coins, or for a theme index. Returns seven equal-weight indices rebased to 100 on 2025-01-01 with 1d/7d/30d/90d/YTD returns, vs BTC, today's member lists, the dated basket log (basket_log) and the retired themes (retired); daily points are omitted unless include_points is true.",
     inputSchema: { include_points: z.boolean().optional().describe("boolean, optional: include the daily index points (large)") },
     annotations: READ_ONLY,
   },
@@ -1054,7 +1086,7 @@ server.registerTool(
   {
     title: "Margin borrow rates per venue: the cost of leverage, hourly",
     description:
-      "Call this when the user asks what it costs to borrow USDT, USDC, BTC, ETH or a major alt on an exchange, which venue has the cheapest borrow, whether stablecoin borrow cost is spiking, or what the carry of a basis trade is on a venue (funding minus borrow). Returns the latest annualised rate per venue and asset, 30 days of hourly series for the stablecoins and majors, and the carry table. Recorded hourly by ByKaranteli (Binance and OKX today). The series hold the last 24 hours unless hours (up to 720) or asset is passed.",
+      "Call this when the user asks what it costs to borrow USDT, USDC, BTC, ETH or a major alt on an exchange, which venue has the cheapest borrow, whether stablecoin borrow cost is spiking, or what a basis trade carries on a venue. Returns the latest annualised rate per venue and asset, 30 days of hourly series for the stablecoins and majors, and the carry table: per coin and venue the two basis trades a borrow rate belongs to, carry_long_spot_pct (the perp's annualised funding minus the venue's USDT borrow rate: spot bought with borrowed USDT, short perp) and carry_short_spot_pct (minus that funding minus the coin's own borrow rate: the borrowed coin sold spot, long perp); carry_pct is the larger of the two and carry_trade names it. Fees, slippage, the spot to perp spread, the perp leg's margin and whether the coin can be borrowed at that rate and in size are not counted, and neither rate is fixed (carry_note in the answer has the definitions). Recorded hourly by ByKaranteli on every venue whose borrow history it can read; the response names each venue. The series hold the last 24 hours unless hours (up to 720) or asset is passed.",
     inputSchema: {
       asset: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,12}$/).optional().describe("Optional. One asset, e.g. USDT: its rates, carry and full 30-day series."),
       hours: z.coerce.number().int().min(1).max(720).optional().describe("Optional. Hours of hourly series to return (default 24, or the full 720 with asset)."),
@@ -1195,7 +1227,7 @@ server.registerTool(
   {
     title: "Leverage tiers: max leverage and maintenance margin per perpetual on every venue",
     description:
-      "Call this when the user asks how much leverage an exchange allows on a coin, what the maintenance margin or risk limit ladder is, which venue offers the highest leverage for a symbol, or whether an exchange recently cut leverage. Returns the current ladder per venue (tier, notional floor and cap, max leverage, maintenance margin rate) recorded daily by ByKaranteli, plus a change log. Pass symbol for one base asset (e.g. SOL) and venue for one exchange (bybit, okx, gate, htx, bitget, mexc). Without symbol, the first 30 rows of each list and the first 5 tiers of each ladder; pass symbol for every tier, or limit (up to 300).",
+      "Call this when the user asks how much leverage an exchange allows on a coin, what the maintenance margin or risk limit ladder is, which venue offers the highest leverage for a symbol, or whether an exchange recently cut leverage. Returns the current ladder per venue (tier, floor and cap, max leverage, maintenance margin rate) recorded daily by ByKaranteli, plus a change log. A tier's floor and cap (notional_min, notional_max; cap in the overview) are amounts in the row's currency: a position value in the quote currency where the venue publishes one, the coin amount on a venue that counts contracts, null where no unit is stated; cap_usd is the cap in dollars (source_note in the answer names the venues of each kind). The change log (changes) is newest first: kind max_leverage_change is a move of the first tier's max leverage (before, after), tier_change any other edit of a ladder; changed names what the edit touched (tiers, leverage, margin, cap, sizes) and cap_before and cap_after carry the first tier's cap in cap_currency. An edit whose changed names nothing but cap or sizes moved position size limits and nothing else; changes_7d counts the week's edits and changes_7d_size_only those of size limits alone. A row is the difference between two daily readings of a venue's ladder and states no reason. Pass symbol for one base asset (e.g. SOL) and venue for one exchange by its id (e.g. bybit, okx, binance). Without symbol, the first 30 rows of each list and the first 5 tiers of each ladder; of a shortened change log up to half the rows are moves of max leverage and the rest the newest other edits, so a day of size edits does not push a leverage cut out. Pass symbol for every tier, or limit (up to 300).",
     inputSchema: {
       symbol: z.string().optional().describe("string, optional base asset, e.g. BTC"),
       venue: z.string().optional().describe("string, optional venue id, e.g. bybit"),
@@ -1218,7 +1250,13 @@ server.registerTool(
         /* venue alone: one flat list of every tier of every contract on that venue (2,000 rows on Bybit). */
         rec.rows = t.head(rec.rows, n, "rows", more);
         rec.compare = t.head(rec.compare, n, "compare", more);
-        rec.changes = t.head(rec.changes, n, "changes", "pass limit up to 300");
+        /* 1.1.14: the route's list is newest first and already keeps up to half of its rows for moves of max
+         * leverage; the first 30 of it were one morning's size edits on 6 Dec 2026 and held no leverage move. */
+        if (Array.isArray(rec.changes)) {
+          const firstPage = sharedChanges(rec.changes, n);
+          t.note("changes", firstPage.length, rec.changes.length, "pass limit up to 300; up to half of a shortened list are moves of max leverage");
+          rec.changes = firstPage;
+        }
         if (isRec(rec.ladders)) {
           const TIERS = 5;
           let kept = 0;
@@ -1404,7 +1442,7 @@ server.registerTool(
   {
     title: "New and delisted perpetual contracts",
     description:
-      "Call this when the user asks what new perpetuals were listed, which exchange listed a coin first, or about delistings. Returns listings and delistings across every exchange the hourly scan covers. Pass detail \"compact\" for a shorter page or \"full\" for the whole answer.",
+      "Call this when the user asks what new perpetuals were listed, which exchange listed a coin first, or about delistings. Returns listings and delistings across every exchange the hourly scan covers. last_scan_at is the newest scan an exchange answered and scans the last answered scan of each exchange: one more than ten minutes behind last_scan_at did not answer the last scan, and what it listed or delisted since its own time is not in the answer yet. Pass detail \"compact\" for a shorter page or \"full\" for the whole answer.",
     inputSchema: {
       days: z.number().int().min(1).max(30).optional().describe("Window in days, 1-30 (default 30). Longer listing history is the listings dataset at bykaranteli.com/data."),
       detail: DETAIL,
@@ -1572,17 +1610,21 @@ server.registerTool(
 server.registerTool(
   "get_tradfi_board",
   {
-    title: "TradFi perpetuals: stock, index and commodity perps on Binance",
+    /* 1.1.14: the list of markets is the route's (web: lib/tradfi.ts TRADFI_MARKETS; a test of the web reads every
+     * name of it in this description and in the market parameter, and passes each through the parameter's pattern).
+     * The list here was written by hand and went stale: Taiwanese equities and the currency pair were on the board
+     * from 4 Dec 2026, the tool did not name their markets, and its pattern (three letters at least) refused FX. */
+    title: "TradFi perpetuals: stock, index, commodity and currency perps on Binance",
     description:
-      "Call this when the user asks about stock perpetuals (TSLA, NVDA, AAPL, gold, S&P 500...), tokenized-equity perps, TradFi perp funding rates, open interest, liquidations, which exchanges list a stock perp, or whether the equity session is open. Returns Binance's TradFi perpetual board: per contract mark, index, basis, funding, 24h change and volume, open interest, 24h recorded liquidations, other venues listing the same underlying, and the trading-session state per market. Filter by market (EQUITY, HK_EQUITY, KR_EQUITY, CN_EQUITY, COMMODITY, INDEX, PREMARKET) or one symbol. Without symbol, the first 30 contracts by open interest; pass symbol, or limit (up to 150) for more.",
+      "Call this when the user asks about stock perpetuals (TSLA, NVDA, AAPL, gold, S&P 500...), tokenized-equity perps, TradFi perp funding rates, open interest, liquidations, which exchanges list a stock perp, or whether the equity session is open. Returns Binance's TradFi perpetual board: per contract mark, index, basis, funding, 24h change and volume, open interest, 24h recorded liquidations, other venues listing the same underlying, and the trading-session state per market. Filter by market (EQUITY, HK_EQUITY, KR_EQUITY, TW_EQUITY, CN_EQUITY, COMMODITY, INDEX, FX, PREMARKET, OTHER) or one symbol: by_market in the answer counts the contracts each market holds now, a market without a contract answers no rows, and OTHER is an underlying type the board has no market for yet. Without symbol, the first 30 contracts by open interest; pass symbol, or limit (up to 150) for more.",
     inputSchema: {
       market: z
         .string()
         .trim()
         .toUpperCase()
-        .regex(/^[A-Z_]{3,16}$/)
+        .regex(/^[A-Z_]{2,16}$/)
         .optional()
-        .describe("Market filter: EQUITY | HK_EQUITY | KR_EQUITY | CN_EQUITY | COMMODITY | INDEX | PREMARKET"),
+        .describe("Market filter: EQUITY | HK_EQUITY | KR_EQUITY | TW_EQUITY | CN_EQUITY | COMMODITY | INDEX | FX | PREMARKET | OTHER"),
       symbol: z
         .string()
         .trim()
