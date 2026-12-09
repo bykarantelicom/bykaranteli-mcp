@@ -2,6 +2,19 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.15] - 2026-12-09
+
+74 tools. No tool changed: the package description, the README's coverage sentence and the `next` tag on npm.
+
+### Changed
+
+- The package description fits npm's 255 characters as whole sentences and says the data is read across exchanges. The longer one was cut by the registry in the middle of a sentence.
+- The README's first paragraph says how coverage works: each tool's description says what it reads, six boards are cross-venue (funding arbitrage, liquidations, order book depth, options, positioning and insurance funds read every exchange their board lists on bykaranteli.com/coverage), and the per-symbol boards follow the most traded Binance USDT-M perpetuals. The old sentence began with Binance and could be read as a single-venue feed.
+
+### Removed
+
+- The npm dist-tag `next`, which still pointed at 1.0.1: `npm i bykaranteli-mcp@next` installed a package from before the account key. `latest` is the only tag.
+
 ## [1.1.14] - 2026-12-06
 
 74 tools. Two first pages, one input fixed and seven tool descriptions.
