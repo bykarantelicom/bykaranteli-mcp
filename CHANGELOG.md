@@ -4,16 +4,16 @@ Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Cha
 
 ## [1.1.15] - 2026-12-09
 
-74 tools. No tool changed: the package description, the README's coverage sentence and the `next` tag on npm.
+74 tools. No tool changed: the package description and the README's coverage sentence.
 
 ### Changed
 
 - The package description fits npm's 255 characters as whole sentences and says the data is read across exchanges. The longer one was cut by the registry in the middle of a sentence.
 - The README's first paragraph says how coverage works: each tool's description says what it reads, six boards are cross-venue (funding arbitrage, liquidations, order book depth, options, positioning and insurance funds read every exchange their board lists on bykaranteli.com/coverage), and the per-symbol boards follow the most traded Binance USDT-M perpetuals. The old sentence began with Binance and could be read as a single-venue feed.
 
-### Removed
+### Known
 
-- The npm dist-tag `next`, which still pointed at 1.0.1: `npm i bykaranteli-mcp@next` installed a package from before the account key. `latest` is the only tag.
+- The npm dist-tag `next` still points at 1.0.1, a package from before the account key: install `bykaranteli-mcp` or `bykaranteli-mcp@latest`, not `@next`. The copy of this file inside the 1.1.15 package says the tag was removed; the registry refused the removal to the release token, and the tag goes with a later step.
 
 ## [1.1.14] - 2026-12-06
 
