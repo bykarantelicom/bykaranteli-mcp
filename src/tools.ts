@@ -327,83 +327,66 @@ server.registerTool(
   },
   async ({ symbol, days, limit }: { symbol?: string; days?: number; limit?: number }) => {
     try {
-      const d = (await fetchJson("/api/v1/public/datasets/liquidations-daily.json")) as {
-        rows?: Array<Record<string, unknown>>;
-      };
-      const rows = Array.isArray(d.rows) ? d.rows : [];
       const wantDays = days ?? 7;
-      const dates = [...new Set(rows.map((r) => String(r.date)))].sort().reverse().slice(0, wantDays);
-      const dateSet = new Set(dates);
       /* Bare "BTC" is accepted like every other tool (audit P3 #414). */
       const wantSymbol = symbol ? (symbol.endsWith("USDT") ? symbol : `${symbol}USDT`) : undefined;
-      const filtered = rows.filter(
-        (r) => dateSet.has(String(r.date)) && (!wantSymbol || String(r.symbol).toUpperCase() === wantSymbol),
-      );
-      /* Totals are computed over EVERY matching row before the row cap. A
-       * symbol-less 7-day call matches ~7,000 rows; returning only the first
-       * 400 (one day, alphabetically) used to understate the weekly total
-       * 11.5x with no warning in the payload (audit 2026-08-20 P1-67). */
+      /* 0.35.0: 30 rows without a symbol (the 400-row page was 78k characters); a symbol keeps the old 400. */
+      const MAX_ROWS = limit ?? (wantSymbol ? 400 : 30);
+      /* 1.1.16: the route answers the question. Until 1.1.15 this tool downloaded the whole liquidations-daily
+       * dataset at every call and filtered it here: 298,069 rows and 57 MB of JSON on 17 December 2026 for an answer
+       * of thirty rows, four to six seconds a call, and a timeout whenever the file was not ready within 15 seconds.
+       * The route reads the same table and answers what this handler computed, dollar for dollar: the newest days on
+       * file, the totals and the sums per day over EVERY matching row before the row cap (a symbol-less 7-day call
+       * matches some 18,000 rows; returning only the first 400 used to understate the weekly total 11.5x with no
+       * warning in the payload, audit 2026-08-20 P1-67), and the largest rows, newest day first. */
+      const query = new URLSearchParams({ days: String(wantDays) });
+      if (wantSymbol) query.set("symbol", wantSymbol);
+      query.set("limit", String(MAX_ROWS));
+      const path = `/api/public/liquidations/daily?${query.toString()}`;
+      const answer = await fetchJson(path);
+      /* A body without the answer's fields is not an answer. Read leniently, a renamed field or a stub that says 200
+       * would become zeros, and zeros here read as "nothing was liquidated". */
+      const d: Rec = isRec(answer) ? answer : {};
+      const totals: Rec = isRec(d.totals) ? d.totals : {};
+      const whole =
+        Array.isArray(d.dates_covered) &&
+        Array.isArray(d.by_date) &&
+        Array.isArray(d.rows) &&
+        typeof d.rows_matched === "number" &&
+        ["long_liquidations_usd", "short_liquidations_usd", "total_liquidations_usd", "events"].every((k) => typeof totals[k] === "number");
+      if (!whole) throw new Error(`${path} answered without the fields of a daily liquidation answer`);
       const num = (v: unknown): number => {
         const n = Number(v);
         return Number.isFinite(n) ? n : 0;
       };
-      const byDate = new Map<string, { date: string; long_liquidations_usd: number; short_liquidations_usd: number; events: number; rows: number }>();
-      let longTotal = 0;
-      let shortTotal = 0;
-      let eventsTotal = 0;
-      for (const r of filtered) {
-        const date = String(r.date);
-        const long = num(r.long_liquidations_usd);
-        const short = num(r.short_liquidations_usd);
-        const events = num(r.events);
-        longTotal += long;
-        shortTotal += short;
-        eventsTotal += events;
-        const day = byDate.get(date) ?? { date, long_liquidations_usd: 0, short_liquidations_usd: 0, events: 0, rows: 0 };
-        day.long_liquidations_usd += long;
-        day.short_liquidations_usd += short;
-        day.events += events;
-        day.rows += 1;
-        byDate.set(date, day);
-      }
-      /* 0.35.0: 30 rows without a symbol (the 400-row page was 78k characters); a symbol keeps the old 400. */
-      const MAX_ROWS = limit ?? (wantSymbol ? 400 : 30);
-      /* Largest rows first within the cap, newest day first. */
-      const ordered = [...filtered].sort((a, b) => {
-        const dd = String(b.date).localeCompare(String(a.date));
-        if (dd !== 0) return dd;
-        return (num(b.long_liquidations_usd) + num(b.short_liquidations_usd)) - (num(a.long_liquidations_usd) + num(a.short_liquidations_usd));
-      });
-      const truncated = ordered.length > MAX_ROWS;
+      const rows = list(d.rows);
+      const matched = num(d.rows_matched);
+      const truncated = matched > rows.length;
       const baseNote = "Recorded from the counted venues' public liquidation feeds (the venue list and each feed's status: get_coverage); totals are a floor: a feed carries what its venue publishes (Binance at most one print per second per symbol) and a feed that drops misses prints until it reconnects. Live 24h view: " + PUBLIC_URL + "/liquidations";
       return ok({
         summary: {
           window_days: wantDays,
-          dates_covered: dates,
+          dates_covered: list(d.dates_covered),
           totals: {
-            long_liquidations_usd: Math.round(longTotal),
-            short_liquidations_usd: Math.round(shortTotal),
-            total_liquidations_usd: Math.round(longTotal + shortTotal),
-            events: eventsTotal,
-            rows_matched: filtered.length,
+            long_liquidations_usd: num(totals.long_liquidations_usd),
+            short_liquidations_usd: num(totals.short_liquidations_usd),
+            total_liquidations_usd: num(totals.total_liquidations_usd),
+            events: num(totals.events),
+            rows_matched: matched,
           },
-          by_date: [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date)).map((d) => ({
-            ...d,
-            long_liquidations_usd: Math.round(d.long_liquidations_usd),
-            short_liquidations_usd: Math.round(d.short_liquidations_usd),
-          })),
+          by_date: list(d.by_date),
         },
-        rows: ordered.slice(0, MAX_ROWS),
-        rows_total: filtered.length,
-        rows_returned: Math.min(ordered.length, MAX_ROWS),
-        rows_matched: filtered.length,
+        rows,
+        rows_total: matched,
+        rows_returned: rows.length,
+        rows_matched: matched,
         truncated,
         note: truncated
-          ? `rows is capped at ${MAX_ROWS} of ${filtered.length} matching rows (largest first). Use summary.totals and summary.by_date for complete figures, or pass a symbol filter or limit up to 400. ` + baseNote
+          ? `rows is capped at ${rows.length} of ${matched} matching rows (largest first). Use summary.totals and summary.by_date for complete figures, or pass a symbol filter or limit up to 400. ` + baseNote
           : baseNote,
         source: `${PUBLIC_URL}/liquidations`,
-        provenance: provenanceFor(d, `/api/v1/public/datasets/liquidations-daily.json${wantSymbol ? `?symbol=${wantSymbol}` : ""}`, "/liquidations"),
-        ...(truncated ? { trimmed: [{ field: "rows", returned: MAX_ROWS, total: filtered.length, more: "pass symbol, or limit up to 400" }] } : {}),
+        provenance: provenanceFor(d, path, "/liquidations"),
+        ...(truncated ? { trimmed: [{ field: "rows", returned: rows.length, total: matched, more: "pass symbol, or limit up to 400" }] } : {}),
       });
     } catch (err) {
       return fail(err);
@@ -416,7 +399,7 @@ server.registerTool(
   {
     title: "US spot Bitcoin, Ethereum, Solana and XRP ETF daily flows",
     description:
-      "Call this when the user asks about Bitcoin, Ethereum, Solana or XRP spot ETF flows: daily net inflows or outflows, cumulative flow since launch, or total net assets of the US spot ETFs (IBIT, FBTC, ETHA, XRPC and the rest). Returns one row per finalized US trading day and asset with net inflow, total net assets, cumulative inflow since launch and value traded, all in USD. History by asset: BTC and ETH since 2025-05-20, SOL since 2025-10-28, XRP since 2026-09-08.",
+      "Call this when the user asks about Bitcoin, Ethereum, Solana or XRP spot ETF flows: daily net inflows or outflows, cumulative flow since launch, or total net assets of the US spot ETFs (IBIT, FBTC, ETHA, XRPC and the rest). Returns one row per finalized US trading day and asset with net inflow, total net assets, cumulative inflow since launch and value traded, all in USD. The record begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP; this tool reads the free dataset, which serves the newest 366 days of it.",
     inputSchema: {
       asset: z.enum(["BTC", "ETH", "SOL", "XRP"]).optional().describe("Filter to one asset (BTC, ETH, SOL or XRP). Omit for all."),
       days: z.number().int().min(1).max(400).optional().describe("How many most recent trading days to return (default 10)."),
@@ -828,7 +811,7 @@ server.registerTool(
     inputSchema: {
       window: z.enum(["24h", "7d", "30d"]).optional().describe("Ranking window: 24h (default), 7d or 30d."),
       limit: z.number().int().min(1).max(100).optional().describe("Rows to return (default 25, max 100)."),
-      days: z.number().int().min(7).max(90).optional().describe("Days folded into the session heatmap (default 30)."),
+      days: z.number().int().min(7).max(90).optional().describe("Days folded into the session heatmap: 7, 14, 30, 60 or 90 (default 30; any other value answers 30)."),
     },
     annotations: READ_ONLY,
   },
@@ -879,7 +862,7 @@ server.registerTool(
   {
     title: "Tokenized stocks onchain: supply, premium to the real share, DEX pools and exchange pairs",
     description:
-      "Call this when the user asks about tokenized stocks or stock tokens (xStocks, Ondo, Robinhood stock tokens, Coinbase tokenized stocks on Base, Binance bStocks, Backpack, Gate gStocks, Reality, Superstate, Figure, Dinari dShares, Securitize): how much of a stock exists onchain, which issuer or chain holds the most, whether a wrapper trades above or below the real share, which DEX pools or exchanges trade it. Returns the board ByKaranteli refreshes every 10 minutes: per underlying the reference share price and its session, each wrapper (issuer, chain, price, premium_pct against a fresh reference, DEX liquidity and 24h volume from admitted pools, supply in shares and dollars, holders, status), tokenized spot pairs on the exchanges the board lists, the perpetual futures cross, and totals (supply by issuer and chain, DEX volume, median premium). Each wrapper's price_source names the price that valued its supply dollars (reference: the share's reference price; issuer_oracle: the issuer's own price for the token; wrapper: its own pool or exchange price; null: no dollars), and totals.priced_by counts the counted wrappers per level, unpriced included. Each wrapper also carries pool_fee_pct (the swap fee in percent of the pool that carries its premium, null when not on file) and premium_beyond_fee_pct (the part of its premium beyond that fee, 0 inside it): a gap inside a pool's own fee cannot be traded. Wrappers come from issuer sources only, never from a name search. Without underlying, each stock lists its first 3 wrappers and 3 exchange pairs; pass underlying for all of them. Pass detail \"compact\" for a shorter page or \"full\" for the whole answer.",
+      "Call this when the user asks about tokenized stocks or stock tokens (xStocks, Ondo, Robinhood stock tokens, Coinbase tokenized stocks on Base, Binance bStocks, Backpack, Gate gStocks, Reality, Superstate, Figure, Dinari dShares, Securitize): how much of a stock exists onchain, which issuer or chain holds the most, whether a wrapper trades above or below the real share, which DEX pools or exchanges trade it. Returns the board ByKaranteli refreshes every 10 minutes: per underlying the reference share price and its session, each wrapper (issuer, chain, price, premium_pct against a fresh reference, DEX liquidity and 24h volume from admitted pools, supply in shares and dollars, holders, status), tokenized spot pairs on the exchanges the board lists, the perpetual futures cross, and totals (supply by issuer and chain, DEX volume, median premium). Each wrapper's price_source names the price that valued its supply dollars (reference: the share's reference price; issuer_oracle: the issuer's own price for the token; wrapper: its own pool or exchange price; null: no dollars), and totals.priced_by counts the counted wrappers per level, unpriced included. Each wrapper also carries pool_fee_pct (the swap fee in percent of the pool that carries its premium, null when not on file) and premium_beyond_fee_pct (the part of its premium beyond that fee, 0 inside it): a gap inside a pool's own fee cannot be traded. On an exchange pair, price is the exchange's own quote and unit says of what (token: one wrapper token; share: one share), while premium_pct is per share either way; premium_pct is null, with the price kept, on a pair whose last price has stood still for an hour or more, on three readings or more without a rise in its 24 hour volume (unless the share's market is known to be closed), and on a pair whose quote reads as the share's price only in the other unit than its listing is filed under (unit is absent there). Wrappers come from issuer sources only, never from a name search. Without underlying, each stock lists its first 3 wrappers and 3 exchange pairs; pass underlying for all of them. Pass detail \"compact\" for a shorter page or \"full\" for the whole answer.",
     inputSchema: {
       underlying: z.string().regex(/^[A-Za-z0-9.]{1,16}$/).optional().describe("Stock ticker, e.g. TSLA; omit for the whole board."),
       /* Issuer ids mirror TOKENIZED_ISSUER_IDS in web/src/lib/tokenized-equities/meta.ts (the hosted tool reads that list
@@ -1985,7 +1968,7 @@ server.registerTool(
     inputSchema: {
       currency: z.enum(["BTC", "ETH"]).optional().describe("BTC or ETH (default BTC)"),
       venue: z.enum(["all", "deribit", "bybit", "binance", "okx", "delta"]).optional().describe("One venue or all (default all)"),
-      expiry: z.string().trim().toUpperCase().regex(/^\d{1,2}[A-Z]{3}\d{2}$/).optional().describe("Expiry as DDMONYY, e.g. 31OCT26 (default: every expiry)"),
+      expiry: z.string().trim().toUpperCase().regex(/^\d{1,2}[A-Z]{3}\d{2}$/).optional().describe("One expiry as DDMONYY (day, three letter month, two digit year), taken from the expiries the answer lists: an expiry that is not listed, or less than a day out, is refused and the refusal names the accepted ones. Default: every expiry."),
       strikes: z.enum(["top", "all"]).optional().describe("top (largest strikes) or all (Builder and higher plans)"),
     },
     annotations: READ_ONLY,

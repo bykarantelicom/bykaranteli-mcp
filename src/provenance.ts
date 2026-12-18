@@ -42,6 +42,7 @@ const PAGE_FOR_STEM: Record<string, string> = {
   "/leverage-tiers": "/leverage",
   "/datasets/etf-flows": "/etf",
   "/datasets/liquidations-daily": "/liquidations",
+  "/liquidations/daily": "/liquidations",
   "/jupiter": "/jupiter-perps",
   "/market-profile": "/symbols",
   "/liquidation-leaderboard": "/liquidations",

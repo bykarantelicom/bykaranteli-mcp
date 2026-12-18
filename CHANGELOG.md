@@ -2,6 +2,18 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.16] - 2026-12-18
+
+74 tools. `get_liquidations` asks the site for its answer instead of downloading the whole dataset; four descriptions.
+
+### Changed
+
+- `get_liquidations` reads `/api/public/liquidations/daily`, a route that answers the question itself: the newest days on file, the totals and the sum per day over every matching row, and the largest rows. Until 1.1.15 the tool downloaded the whole `liquidations-daily` dataset at every call (298,069 rows and 57 MB of JSON on 17 December 2026) and filtered it itself, which took four to six seconds a call on the hosted endpoint and ended in an error whenever the file was not ready within the tool's 15 seconds (9 of 199 hosted calls from 12 to 17 December 2026). The answer keeps its fields and its figures: the route sums the dataset's own whole-dollar rows, and the name, the parameters and their bounds are unchanged. The provenance says more than before: `api_path` names the new route, `generated_at` is the time the table was read (it was null), `recorded_since` is the first recorded day, 2026-07-30 (it carried the first day of the dataset's 366 day window), and `chart_url` with `chart_image_url` open the chart of the symbol asked for (they opened BTCUSDT whatever the symbol). A 200 answer that does not carry the answer's fields is the tool's error, not zeros. An origin other than bykaranteli.com (`BYKARANTELI_BASE_URL`) needs that route.
+- `get_options_chain`: the `expiry` parameter no longer shows an example date. The example had become a day in the past, and a call that copied it was refused: the route takes the expiries its answer lists, at least a day out, and its refusal names them.
+- `get_liquidation_leaderboard`: the `days` parameter names the five windows the session heatmap is folded over (7, 14, 30, 60 or 90). Any other value answers the default 30, as it did before; the description gave a range.
+- `get_etf_flows` says how far its answer reaches: the tool reads the free dataset, which serves the newest 366 days, while the record itself begins 2025-05-20 (BTC and ETH), 2025-10-28 (SOL) and 2026-09-08 (XRP). The description read as if the tool returned the whole record.
+- `get_tokenized_stocks` names `unit` on an exchange pair (what the exchange's quote is of: one wrapper token or one share; the premium is per share either way) and says when a pair carries a price and no premium: its last price has stood still, or its quote reads as the share's price in the other unit than its listing is filed under.
+
 ## [1.1.15] - 2026-12-09
 
 74 tools. No tool changed: the package description and the README's coverage sentence.
