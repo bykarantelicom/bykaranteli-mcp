@@ -998,7 +998,7 @@ server.registerTool(
   {
     title: "Historical context for any recorded metric (conditional distribution)",
     description:
-      "Call this when the user asks whether a metric's current reading is high or low, or what happened after similar readings. Buckets today's value against the metric's own recorded daily history and returns the median forward BTC return and up-share per bucket at +1/+3/+7 days, with the all-days base rate alongside. Honesty rules: buckets under 30 days are suppressed, and most metrics do NOT separate from the base rate; the interpretation says so plainly. History, not a forecast. Metrics include coinbase_premium_pct, kraken_btc_premium_pct, dvol_btc, fear_greed, funding_btc_daily_pct, etf_btc_net_flow_usd, vpin_btc, altseason_index, stablecoin_total_mcap_busd, fred_dff, fred_dgs10, fred_walcl_busd, fred_rrp_busd and the btc_* network series.",
+      "Call this when the user asks whether a metric's current reading is high or low, or what happened after similar readings. Buckets today's value against the metric's own recorded daily history and returns the median forward BTC return and up-share per bucket at +1/+3/+7 days, with the all-days base rate alongside. Honesty rules: buckets under 30 days are suppressed, and most metrics do NOT separate from the base rate; the interpretation says so plainly. A series whose reading changed is counted again from that day: until it holds 60 counted days the answer is INSUFFICIENT_HISTORY with series_since, the day the count began. History, not a forecast. Metrics include coinbase_premium_pct, kraken_btc_premium_pct, dvol_btc, fear_greed, funding_btc_daily_pct, etf_btc_net_flow_usd, vpin_btc, altseason_index, stablecoin_total_mcap_busd, fred_dff, fred_dgs10, fred_walcl_busd, fred_rrp_busd and the btc_* network series.",
     inputSchema: {
       metric: z
         .string()
@@ -1596,10 +1596,17 @@ server.registerTool(
     /* 1.1.14: the list of markets is the route's (web: lib/tradfi.ts TRADFI_MARKETS; a test of the web reads every
      * name of it in this description and in the market parameter, and passes each through the parameter's pattern).
      * The list here was written by hand and went stale: Taiwanese equities and the currency pair were on the board
-     * from 4 Dec 2026, the tool did not name their markets, and its pattern (three letters at least) refused FX. */
-    title: "TradFi perpetuals: stock, index, commodity and currency perps on Binance",
+     * from 4 Dec 2026, the tool did not name their markets, and its pattern (three letters at least) refused FX.
+     * 1.1.17: venue coinbase_us answers with the stock and index perpetual futures of Coinbase Derivatives, the US
+     * exchange, from the site's ten minute record of the exchange's product list (/api/public/us-perps; without a
+     * symbol the route's tradfi=1 rows, so the first page is not the exchange's crypto contracts, whose dollar
+     * open interest was about twelve times that of its stock and index contracts on 18 Dec 2026). The description
+     * repeats the two figures a reader would otherwise take for the Binance board's: the funding round is hourly
+     * and the open interest is an end of day count. The symbol pattern takes one character and a dot since this
+     * version: V is Visa's ticker and BRK.B Berkshire's (it asked for two characters of letters and digits). */
+    title: "TradFi perpetuals: stock, index, commodity and currency perps on Binance; stock and index perps on Coinbase Derivatives (US regulated)",
     description:
-      "Call this when the user asks about stock perpetuals (TSLA, NVDA, AAPL, gold, S&P 500...), tokenized-equity perps, TradFi perp funding rates, open interest, liquidations, which exchanges list a stock perp, or whether the equity session is open. Returns Binance's TradFi perpetual board: per contract mark, index, basis, funding, 24h change and volume, open interest, 24h recorded liquidations, other venues listing the same underlying, and the trading-session state per market. Filter by market (EQUITY, HK_EQUITY, KR_EQUITY, TW_EQUITY, CN_EQUITY, COMMODITY, INDEX, FX, PREMARKET, OTHER) or one symbol: by_market in the answer counts the contracts each market holds now, a market without a contract answers no rows, and OTHER is an underlying type the board has no market for yet. Without symbol, the first 30 contracts by open interest; pass symbol, or limit (up to 150) for more.",
+      "Call this when the user asks about stock perpetuals (TSLA, NVDA, AAPL, gold, S&P 500...), tokenized-equity perps, TradFi perp funding rates, open interest, liquidations, which exchanges list a stock perp, whether the equity session is open, or stock and index perpetual futures on a US regulated exchange (Coinbase Derivatives). Returns Binance's TradFi perpetual board: per contract mark, index, basis, funding, 24h change and volume, open interest, 24h recorded liquidations, other venues listing the same underlying, and the trading-session state per market. Filter by market (EQUITY, HK_EQUITY, KR_EQUITY, TW_EQUITY, CN_EQUITY, COMMODITY, INDEX, FX, PREMARKET, OTHER) or one symbol: by_market in the answer counts the contracts each market holds now, a market without a contract answers no rows, and OTHER is an underlying type the board has no market for yet. Pass venue coinbase_us for the stock and index perpetual futures of Coinbase Derivatives, a US exchange regulated by the CFTC, read from its public product list every ten minutes: per contract the last price, the last hourly funding round and that round on an 8 hour basis (null while the contract's session is closed, when the exchange publishes no rate), the exchange's end of day count of open contracts and its dollar value (it changes once a trading day and is not a live figure), 24h volume, the session state and the Binance contract on the same stock; there symbol is a ticker of the underlying or the exchange's contract code (AAPL, V or VISA, US5), looked up among the stock and index contracts, and market is not taken. Without symbol, the first 30 contracts by open interest; pass symbol, or limit (up to 150) for more.",
     inputSchema: {
       market: z
         .string()
@@ -1612,15 +1619,31 @@ server.registerTool(
         .string()
         .trim()
         .toUpperCase()
-        .regex(/^[A-Z0-9]{2,24}$/)
+        .regex(/^[A-Z0-9.]{1,24}$/)
         .optional()
-        .describe("One Binance TradFi symbol, e.g. TSLAUSDT"),
+        .describe("One Binance TradFi symbol, e.g. TSLAUSDT; with venue coinbase_us a stock ticker or the exchange's contract code, e.g. AAPL, V or US5"),
+      venue: z
+        .enum(["binance", "coinbase_us"])
+        .optional()
+        .describe("Optional. binance (default): the Binance TradFi board. coinbase_us: the stock and index perpetual futures of Coinbase Derivatives, a US exchange regulated by the CFTC."),
       limit: z.coerce.number().int().min(1).max(150).optional().describe("Optional. Contracts without symbol, largest open interest first (default 30)."),
     },
     annotations: READ_ONLY,
   },
-  async ({ market, symbol, limit }: { market?: string; symbol?: string; limit?: number }) => {
+  async ({ market, symbol, venue, limit }: { market?: string; symbol?: string; venue?: "binance" | "coinbase_us"; limit?: number }) => {
     try {
+      if (venue === "coinbase_us") {
+        if (market) throw new InputError("market filters the Binance board; with venue coinbase_us pass symbol (a stock ticker or the exchange's contract code, for example AAPL, V or US5) or no filter");
+        /* A ticker is looked up among the stock and index contracts alone (the route's ?symbol= with tradfi=1): the
+         * exchange's contract code PEP is its PEPE contract, PepsiCo is PEPSI on the underlying PEP and Visa is VISA
+         * on V. The route matches the code or the underlying's ticker and reads a Binance symbol without its USDT. */
+        const usPath = symbol ? `/api/public/us-perps?tradfi=1&symbol=${encodeURIComponent(symbol)}` : "/api/public/us-perps?tradfi=1";
+        const usData = await fetchJson(usPath);
+        if (symbol) return ok(withProvenance(usData, usPath));
+        return ok(compact(usData, usPath, (rec, t) => {
+          rec.rows = t.head(rec.rows, limit ?? 30, "rows", "pass symbol, or limit up to 150");
+        }, "rows"));
+      }
       const params = new URLSearchParams();
       if (market) params.set("market", market);
       if (symbol) params.set("symbol", symbol);

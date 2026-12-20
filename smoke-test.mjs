@@ -225,6 +225,29 @@ const fxRows = fxBody.rows;
 const fxOnBoard = (fxBody.by_market ?? []).find((m) => m.market === "FX")?.count ?? 0;
 check("get_tradfi_board(market=fx) is taken and returns the board's FX contracts", !fx.isError && Array.isArray(fxRows) && Array.isArray(fxBody.by_market) && fxRows.length === Math.min(30, fxOnBoard) && fxRows.every((r) => r.market === "FX"), `rows=${fxRows?.length} of ${fxOnBoard} on the board${fx.isError ? ` · ${fx.text.slice(0, 80)}` : ""}`);
 
+/* 1.1.17: venue coinbase_us answers with the stock and index perpetual futures of Coinbase Derivatives, the US
+ * exchange, from the site's record of the exchange's product list. An 8 hour funding figure stands only on a
+ * contract whose session is open; a contract by its code answers that one row. */
+const us = await call("get_tradfi_board", { venue: "coinbase_us" });
+const usBody = us.isError ? {} : JSON.parse(us.text);
+const usRows = usBody.rows;
+check(
+  "get_tradfi_board(venue=coinbase_us) returns the US exchange's stock and index contracts",
+  !us.isError && usBody.venue === "coinbase_derivatives" && Array.isArray(usRows) && usRows.length > 0 && usRows.length <= 30 && usRows.every((r) => r.tradfi === true && (r.funding_rate_8h_pct === null || r.session_open === true)) && usBody.provenance?.source_page === "https://bykaranteli.com/tradfi" && us.text.length <= DEFAULT_MAX_CHARS,
+  `rows=${usRows?.length} of ${usBody.rows_total}, bucket ${usBody.as_of}, chars=${us.text.length}${us.isError ? ` · ${us.text.slice(0, 80)}` : ""}`,
+);
+const usCode = Array.isArray(usRows) && usRows[0] ? usRows[0].code : "AAPL";
+const usOne = await call("get_tradfi_board", { venue: "coinbase_us", symbol: usCode });
+const usOneRows = usOne.isError ? [] : JSON.parse(usOne.text).rows;
+check(`get_tradfi_board(venue=coinbase_us, symbol=${usCode}) returns that contract`, !usOne.isError && Array.isArray(usOneRows) && usOneRows.length === 1 && usOneRows[0].code === usCode, `rows=${usOneRows?.length}`);
+/* PEP is the exchange's code of its PEPE contract and the ticker of PepsiCo: the tool answers with the stock or with
+ * nothing, never with a crypto contract. */
+const usPep = await call("get_tradfi_board", { venue: "coinbase_us", symbol: "PEP" });
+const usPepRows = usPep.isError ? null : JSON.parse(usPep.text).rows;
+check("get_tradfi_board(venue=coinbase_us, symbol=PEP) never answers with a crypto contract", Array.isArray(usPepRows) && usPepRows.every((r) => r.tradfi === true && r.class !== "crypto"), `rows=${usPepRows?.map((r) => `${r.code}:${r.class}`).join(",")}`);
+const usMarket = await call("get_tradfi_board", { venue: "coinbase_us", market: "EQUITY" });
+check("get_tradfi_board(venue=coinbase_us, market=...) is refused as an input error", usMarket.isError && /^Invalid input: market filters the Binance board/.test(usMarket.text), usMarket.text.slice(0, 80));
+
 child.kill();
 
 /* 1.0.0 (SDK 2.x): the same server answers the 2026-07-28 revision. A second process, because the opening exchange

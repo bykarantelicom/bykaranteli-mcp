@@ -50,6 +50,7 @@ const PAGE_FOR_STEM: Record<string, string> = {
   "/hyperliquid-moves": "/hyperliquid-whales/moves",
   "/hyperliquid-liquidation-risk": "/hyperliquid-whales/near-liquidation",
   "/monthly-report": "/reports",
+  "/us-perps": "/tradfi",
 };
 
 /** The site page a route's numbers are shown on. */

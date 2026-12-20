@@ -121,7 +121,7 @@ Requires Node.js 20 or newer (1.0.0; the 0.x releases ran on 18). On an older No
 | `get_new_listings` | "Which perpetuals were listed this week, and where first?" |
 | `get_macro_liquidity` | "What is the Fed balance sheet / RRP / stablecoin supply doing?" |
 | `get_network_health` | "Bitcoin hashrate, difficulty, fees, mempool right now?" |
-| `get_tradfi_board` | "TSLA perp funding rate? Which exchanges list NVDA perps? Is the stock session open?" |
+| `get_tradfi_board` | "TSLA perp funding rate? Which exchanges list NVDA perps? Is the stock session open?", "What do the stock perps on Coinbase's US exchange pay in funding?" (`venue: "coinbase_us"`) |
 | `get_rsi_heatmap` | "Which coins are oversold on the daily? BTC RSI on 4h and 1w?" |
 | `get_hl_whales` | "Are Hyperliquid whales net long BTC? What did the large accounts just flip? Who holds xyz:NVDA?" |
 | `get_positioning` | "BTC long/short ratio on Binance? Are top traders net short ETH? CVD today?" |

@@ -2,6 +2,19 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.17] - 2026-12-20
+
+74 tools. `get_tradfi_board` takes a venue: the stock and index perpetual futures of Coinbase Derivatives, the US exchange; one description.
+
+### Added
+
+- `get_tradfi_board` takes `venue`. `binance` is the default and answers as before. `coinbase_us` answers with the stock and index perpetual futures of Coinbase Derivatives, a US exchange regulated by the CFTC, as the site has read them from the exchange's public product list every ten minutes since 17 December 2026 (`/api/public/us-perps`): per contract the last price, the last hourly funding round and that round on an 8 hour basis, the exchange's end of day count of open contracts and its dollar value, 24h volume, the session state and the Binance contract on the same stock. Two figures do not read like the Binance board's. The funding round is one hour, and the 8 hour figure is null while a contract's session is closed: the exchange publishes no rate for an hour in which the market is closed. The open interest is the exchange's count at the close of the prior trading session: it changes once a trading day and is not a live figure. With that venue `symbol` is a ticker, looked up among the stock and index contracts: the underlying's ticker or the exchange's contract code (`AAPL`, `V` or `VISA`, `US5`; `AAPLUSDT` is read as `AAPL`). The exchange's codes are its own (`PEP` is its PEPE contract, PepsiCo is `PEPSI`), so the tool never answers a ticker with a crypto contract. `market` is refused, because it filters the Binance board. The `symbol` pattern takes a ticker of one character and one with a dot (`V`, `BRK.B`); it asked for at least two letters or digits. Without a symbol the answer is the first 30 contracts by dollar open interest, and `limit` goes up to 150. The answer's `note` says what every field is.
+
+### Changed
+
+- The title of `get_tradfi_board` names both boards.
+- `get_metric_context` says that a series whose reading changed is counted again from that day: until it holds 60 counted days the answer is `INSUFFICIENT_HISTORY` with `series_since`, the day the count began. The answer itself has said so since 19 December 2026; the description did not.
+
 ## [1.1.16] - 2026-12-18
 
 74 tools. `get_liquidations` asks the site for its answer instead of downloading the whole dataset; four descriptions.

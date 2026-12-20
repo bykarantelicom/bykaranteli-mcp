@@ -187,6 +187,86 @@ test("get_tradfi_board takes every market its description names, FX and a lower-
   }
 });
 
+/* 1.1.17: venue coinbase_us reads the US exchange's board from /api/public/us-perps. Without a symbol the route's
+ * tradfi=1 rows (the exchange's stock and index contracts), cut to the first page; with one, that contract by the
+ * exchange's own code; market belongs to the Binance board and is refused before a route is asked. Arguments pass
+ * through the tool's schema first, as a host passes them. */
+test("get_tradfi_board venue coinbase_us: the US board's stock and index rows, one contract by its code, market refused", async () => {
+  const { def, handler } = tools().get("get_tradfi_board");
+  const schema = z.object(def.inputSchema);
+  assert.deepEqual(Object.keys(def.inputSchema), ["market", "symbol", "venue", "limit"]);
+  assert.equal(schema.parse({ venue: "coinbase_us" }).venue, "coinbase_us");
+  assert.equal(schema.parse({ venue: "binance" }).venue, "binance");
+  assert.equal(schema.safeParse({ venue: "okx" }).success, false);
+  assert.equal(schema.parse({}).venue, undefined);
+  assert.ok(def.description.includes("Pass venue coinbase_us for the stock and index perpetual futures of Coinbase Derivatives"), def.description);
+  assert.ok(def.description.includes("is not a live figure"), "the open interest is an end of day count and the description says so");
+  assert.ok(def.description.endsWith("Without symbol, the first 30 contracts by open interest; pass symbol, or limit (up to 150) for more."));
+
+  const row = (i) => ({ code: `C${String(i).padStart(2, "0")}`, class: i % 10 === 0 ? "indices" : "stocks", tradfi: true, oi_usd: 1_000_000 - i });
+  const board = { generatedAt: "2026-12-20T11:20:00.000Z", venue: "coinbase_derivatives", as_of: "2026-12-20T11:20:00.000Z", stale: false, recorded_since: "2026-12-17", instruments: 87, count: 63, rows: Array.from({ length: 63 }, (_, i) => row(i)) };
+  const first = await call("get_tradfi_board", schema.parse({ venue: "coinbase_us" }), { "/api/public/us-perps?tradfi=1": board });
+  assert.deepEqual(first.asked, ["/api/public/us-perps?tradfi=1"]);
+  assert.equal(first.isError, false);
+  assert.equal(first.answer.rows.length, 30);
+  assert.deepEqual(first.answer.rows[0], row(0));
+  assert.equal(first.answer.rows_total, 63);
+  assert.equal(first.answer.rows_returned, 30);
+  assert.deepEqual(cutOf(first.answer, "rows"), { field: "rows", returned: 30, total: 63, more: "pass symbol, or limit up to 150" });
+  assert.equal(first.answer.provenance.source_page, "https://bykaranteli.com/tradfi");
+  assert.equal(first.answer.provenance.api_path, "/api/public/us-perps?tradfi=1");
+  assert.equal(first.answer.provenance.recorded_since, "2026-12-17");
+
+  const all = await call("get_tradfi_board", schema.parse({ venue: "coinbase_us", limit: 150 }), { "/api/public/us-perps?tradfi=1": board });
+  assert.equal(all.answer.rows.length, 63);
+  assert.equal(all.answer.trimmed, undefined);
+
+  /* A symbol is a ticker, and the route resolves it among the stock and index contracts alone (tradfi=1 rides with
+   * it): the exchange's code PEP is its PEPE contract, and a tool of stock and index futures must not answer with
+   * it. The handler passes the ticker as the schema read it and shortens nothing itself. */
+  const one = { ...board, count: 1, rows: [{ code: "PEPSI", underlying: "PEP", class: "stocks", tradfi: true }] };
+  for (const [symbol, sent] of [["pep", "PEP"], ["AAPLUSDT", "AAPLUSDT"], ["V", "V"], ["brk.b", "BRK.B"]]) {
+    const path = `/api/public/us-perps?tradfi=1&symbol=${sent}`;
+    const got = await call("get_tradfi_board", schema.parse({ venue: "coinbase_us", symbol }), { [path]: one });
+    assert.deepEqual(got.asked, [path], symbol);
+    assert.deepEqual(got.answer.rows, one.rows, symbol);
+    assert.equal(got.answer.trimmed, undefined);
+  }
+  assert.ok(def.description.includes("looked up among the stock and index contracts"), def.description);
+  /* The pattern takes a ticker of one character and one with a dot, and still refuses what is not a symbol. */
+  assert.equal(schema.safeParse({ symbol: "V" }).success, true);
+  assert.equal(schema.safeParse({ symbol: "BRK.B" }).success, true);
+  assert.equal(schema.safeParse({ symbol: "not a symbol!!" }).success, false);
+  assert.equal(schema.safeParse({ symbol: "" }).success, false);
+
+  const real = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = async () => { asked += 1; return new Response("{}", { status: 200 }); };
+  try {
+    const refused = await handler(schema.parse({ venue: "coinbase_us", market: "equity" }));
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /^Invalid input: market filters the Binance board; with venue coinbase_us pass symbol/);
+    assert.equal(asked, 0, "nothing is asked for a call that is refused");
+  } finally {
+    globalThis.fetch = real;
+  }
+
+  /* Without the venue, and with venue binance, the tool asks the Binance board as before. */
+  const binance = { generatedAt: "2026-12-20T11:20:00.000Z", rows: [{ symbol: "TSLAUSDT", market: "EQUITY" }], by_market: [] };
+  for (const args of [{}, { venue: "binance" }]) {
+    const got = await call("get_tradfi_board", schema.parse(args), { "/api/public/tradfi": binance });
+    assert.deepEqual(got.asked, ["/api/public/tradfi"]);
+    assert.equal(got.answer.provenance.source_page, "https://bykaranteli.com/tradfi");
+  }
+});
+
+/* 1.1.17 (the site's pending 2.8 (ep)): a metric whose reading changed is one series from that day on, and the tool
+ * says so before a model calls it for a series that is being counted again. */
+test("get_metric_context says a series whose reading changed is counted again from that day", () => {
+  const { def } = tools().get("get_metric_context");
+  assert.ok(def.description.includes("A series whose reading changed is counted again from that day: until it holds 60 counted days the answer is INSUFFICIENT_HISTORY with series_since, the day the count began."), def.description);
+});
+
 test("no title, description or parameter text of any tool carries a long or a middle dash", () => {
   for (const [name, { def }] of tools()) {
     const texts = [def.title, def.description, ...Object.values(def.inputSchema ?? {}).map((p) => p?.description ?? "")];
