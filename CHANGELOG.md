@@ -2,6 +2,14 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.18] - 2026-12-24
+
+74 tools. `get_cot_positioning` no longer calls the CFTC's report weekly; one title and one description.
+
+### Changed
+
+- `get_cot_positioning`: the title no longer says "weekly COT report" and the description no longer says the data is "updated every Friday". The CFTC's data carried one report a week until the report of 8 December 2026 and carries two a week since the report of 14 December 2026. The description now says what the answer's fields are measured against: a report is dated by the day its positions were counted (`report_date`); `hedge_funds_wow` and `institutions_wow` compare the newest report with the one dated six to eight days earlier (`week_earlier_report_date`) and are null when there is none; the change from the report before, which can be as little as two days earlier, is in `hedge_funds_change_since_previous_report` and `institutions_change_since_previous_report` (`previous_report_date`). The answer comes from the site and did not change with this release: the site has measured a week this way, and its answer has carried `week_earlier_report_date`, `previous_report_date` and the two fields of the change from the report before, since its release of 24 December 2026. The tool's name and parameters did not change.
+
 ## [1.1.17] - 2026-12-20
 
 74 tools. `get_tradfi_board` takes a venue: the stock and index perpetual futures of Coinbase Derivatives, the US exchange; one description.

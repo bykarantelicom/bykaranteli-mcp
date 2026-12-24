@@ -605,9 +605,9 @@ server.registerTool(
 server.registerTool(
   "get_cot_positioning",
   {
-    title: "CME futures positioning (weekly COT report, BTC + ETH)",
+    title: "CME futures positioning (CFTC COT reports, BTC + ETH)",
     description:
-      "Call this when the user asks how hedge funds or institutions are positioned in Bitcoin or Ethereum, or about the CFTC Commitments of Traders report. Returns net positions in contracts, week-over-week changes, open interest and notable extremes/streaks, from official CFTC data updated every Friday. Note: a large share of hedge fund shorts is the market-neutral basis trade, so the weekly change carries more signal than the level.",
+      "Call this when the user asks how hedge funds or institutions are positioned in Bitcoin or Ethereum, or about the CFTC Commitments of Traders report. Returns the newest report's net positions in contracts, week-over-week changes, open interest and notable extremes/streaks, from official CFTC data. A report is dated by the day its positions were counted (report_date). The CFTC's data carried one report a week until the report of 8 December 2026 and carries two a week since the report of 14 December 2026: hedge_funds_wow and institutions_wow compare the newest report with the one dated six to eight days earlier (week_earlier_report_date) and are null when there is none; the change from the report before, which can be as little as two days earlier, is in hedge_funds_change_since_previous_report and institutions_change_since_previous_report (previous_report_date). Note: a large share of hedge fund shorts is the market-neutral basis trade, so the weekly change carries more signal than the level.",
     inputSchema: {},
     annotations: READ_ONLY,
   },
