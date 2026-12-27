@@ -97,6 +97,9 @@ const REQUIRED_ARGS = {
 /* 0.35.0: a default call is a short first page. Claude Code caps one tool result at 25,000 tokens by default, and
  * the Connectors Directory asks for answers sized to the task; detail comes through each tool's own parameters. */
 const DEFAULT_MAX_CHARS = 40_000;
+/* 1.1.19: an answer that carries a provenance block says when its numbers were made. The names of the market tools whose
+ * default answer gives no time of its own (provenance.generated_at null) are collected here and judged once. */
+const missing = [];
 for (const toolName of names) {
   if (WRITE_TOOLS.has(toolName)) continue;
   if (ACCOUNT_READ_TOOLS.has(toolName) && !HAS_KEY) {
@@ -107,8 +110,17 @@ for (const toolName of names) {
   check(`call ${toolName}`, !r.isError, r.isError ? r.text.slice(0, 100).replace(/\n/g, " ") : "");
   if (!r.isError) {
     check(`default size ${toolName}`, r.text.length <= DEFAULT_MAX_CHARS && !r.text.startsWith('{"truncated":true'), `${r.text.length} chars`);
+    if (!ACCOUNT_READ_TOOLS.has(toolName)) {
+      try {
+        const provenance = JSON.parse(r.text).provenance;
+        if (provenance && provenance.generated_at === null) missing.push(toolName);
+      } catch {
+        missing.push(`${toolName} (not JSON)`);
+      }
+    }
   }
 }
+check("every default answer states its own time", missing.length === 0, missing.join(", "));
 async function callAll(name, args) {
   const r = await rpc("tools/call", { name, arguments: args });
   const text = r.result?.content?.[0]?.text ?? "";
@@ -171,6 +183,20 @@ check("get_funding_arbitrage", !arb.isError && arb.text.includes("netApr") && ar
 const arbOne = await call("get_funding_arbitrage", { symbol: "BTC" });
 const arbRows = arbOne.isError ? [] : JSON.parse(arbOne.text).rows ?? [];
 check("get_funding_arbitrage(BTC) every leg", arbRows.length === 1 && arbRows[0].symbol === "BTCUSDT" && (arbRows[0].exchanges ?? []).length > 5, `legs=${arbRows[0]?.exchanges?.length}`);
+/* 1.1.19: the route takes no symbol, so the chart link of a filtered call comes from the symbol asked for. */
+const arbSol = await call("get_funding_arbitrage", { symbol: "SOL" });
+const arbSolChart = arbSol.isError ? "" : JSON.parse(arbSol.text).provenance?.chart_url ?? "";
+check("get_funding_arbitrage(SOL) links the chart of SOL", arbSolChart.includes("s=SOLUSDT"), arbSolChart || arbSol.text.slice(0, 80));
+
+/* 1.1.19: the ranking of tokenized stocks by the part of the premium beyond the pool's own fee; both lists are empty
+ * while the stock market is closed, so only their shape is judged. */
+const premium = await call("get_tokenized_stocks", { view: "premium" });
+const premiumBody = premium.isError ? {} : JSON.parse(premium.text);
+check(
+  "get_tokenized_stocks(view=premium) returns the two lists and the market's state",
+  !premium.isError && premiumBody.view === "premium" && Array.isArray(premiumBody.above) && Array.isArray(premiumBody.below) && ["open", "closed"].includes(premiumBody.premium_state) && premiumBody.provenance?.source_page === "https://bykaranteli.com/tokenized-stocks" && premium.text.length < DEFAULT_MAX_CHARS,
+  `state=${premiumBody.premium_state}, above=${premiumBody.above?.length}, below=${premiumBody.below?.length}, ${premium.text.length} chars${premium.isError ? ` · ${premium.text.slice(0, 80)}` : ""}`,
+);
 
 const venues = await call("get_venue_markets");
 const venuesBody = venues.isError ? {} : JSON.parse(venues.text);

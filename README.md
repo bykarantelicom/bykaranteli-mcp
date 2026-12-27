@@ -11,7 +11,11 @@ MCP (Model Context Protocol) server for **live crypto derivatives data**: fundin
 Paste `https://mcp.bykaranteli.com` as a custom connector in any MCP-capable
 assistant. The same tools, nothing to install. Every tool call needs your
 account key (free at <https://bykaranteli.com/dashboard/api>); connecting and
-listing the tools work without one. The key travels one of three ways:
+listing the tools work without one.
+
+In Claude the hosted server is listed in the Connectors Directory as a Community connector ([listing](https://claude.ai/directory/connectors/bykaranteli)): you add it there and sign in to your ByKaranteli account, with no address to paste. Anthropic screens Community connectors before listing them but has not reviewed them in depth. The listing is not an endorsement of ByKaranteli by Anthropic.
+
+The key travels one of three ways:
 
 - the request header `x-api-key: bk_...` (claude.ai custom connectors, Cursor,
   Claude Code);
@@ -92,7 +96,7 @@ Requires Node.js 20 or newer (1.0.0; the 0.x releases ran on 18). On an older No
 | `get_liquidations` | "How much was liquidated today?", "Did longs or shorts get flushed this week?" |
 | `get_liquidation_leaderboard` | "What was the biggest liquidation today?", "When do liquidations cluster, Asia or US hours?" |
 | `get_insurance_funds` | "How big is the Binance insurance fund?", "Did any exchange insurance fund shrink this week?" |
-| `get_tokenized_stocks` | "How much tokenized Tesla exists onchain?", "Which tokenized stock trades furthest from the real share?", "Which price valued this wrapper's supply?" (`price_source`, `totals.priced_by`) |
+| `get_tokenized_stocks` | "How much tokenized Tesla exists onchain?", "Which tokenized stock trades furthest from the real share?" (`view: "premium"`), "Which price valued this wrapper's supply?" (`price_source`, `totals.priced_by`) |
 | `get_etf_flows` | "Did the Bitcoin ETFs buy or sell yesterday?", "Cumulative ETH ETF inflow?", "XRP ETF flows this week?" |
 | `get_cot_positioning` | "Are hedge funds long or short Bitcoin?", "What did the COT report show?" |
 | `get_options_snapshot` | "Where are the BTC option walls?", "What is DVOL / the zero-gamma level?" |
@@ -146,11 +150,11 @@ Requires Node.js 20 or newer (1.0.0; the 0.x releases ran on 18). On an older No
 | `get_tradfi_gaps` | "What did the TSLA perp do over the weekend?", "How big was the Monday open gap on NVDA?", "How far apart were the venues overnight?" |
 | `get_series` | "BTC open interest by hour for the last week?", "ETH funding on OKX since 1 September?", "Daily Coinbase premium this month?" (metric list, units and finest periods: <https://bykaranteli.com/api/series/metrics>) |
 
-All market answers are JSON and carry a `generatedAt` timestamp, a `source` URL to the human-readable page and a `provenance` block: `source_page`, `api_path`, the answer's own `generated_at`, `fetched_at`, and when the answer carries them the `venues` behind the number, `coverage` (`full`, `sampled` or `mixed`), `stale_venues` and `recorded_since`, plus the `proof` page (<https://bykaranteli.com/proof>). A field the answer does not carry is left out, never filled in. Symbols accept both `BTCUSDT` and bare `BTC`.
+All market answers are JSON and carry a `source` URL to the human-readable page and a `provenance` block: `source_page`, `api_path`, the answer's own `generated_at`, `fetched_at`, and when the answer carries them the `venues` behind the number, `coverage` (`full`, `sampled` or `mixed`), `stale_venues` and `recorded_since`, plus the `proof` page (<https://bykaranteli.com/proof>). A field the answer does not carry is left out, never filled in. `generatedAt` at the top of an answer is the route's own timestamp, one it gives under another name such as `as_of` included; when the route gives none the answer carries no `generatedAt` and `provenance.generated_at` is null. The moment of the call is `provenance.fetched_at`, never the answer's time. Symbols accept both `BTCUSDT` and bare `BTC`.
 
-Answers are sized for a model's context: a call without arguments returns a short first page (for example 30 rows, or the newest points of a series), never a whole board. Every shortened list is named in `trimmed` with `field`, `returned`, `total` and `more`, the parameter that returns the rest (`symbol`, `coin`, `asset`, `limit`, `days`, `detail` and the like); a filtered call keeps its full detail. One answer is capped at 100,000 characters; above that the tool says how to narrow the call.
+Answers are sized for a model's context: a call without arguments returns a short first page (for example 30 rows, or the newest points of a series), never a whole board. Every shortened list is named in `trimmed` with `field`, `returned`, `total` and `more`, the parameter that returns the rest (`symbol`, `coin`, `asset`, `limit`, `days`, `detail` and the like); a filtered call keeps its full detail (`get_tokenized_stocks` with `underlying` keeps every wrapper and pair, with the short note and the newest Sunday of the weekend series). One answer is capped at 100,000 characters; above that the tool says how to narrow the call.
 
-Sixteen large tools (get_liqmap, get_turkey_premium, get_correlations, get_hl_whales, get_options_flow, get_funding_arbitrage, get_desk_notes, get_positioning, get_coverage, get_new_listings, get_venue_markets, get_tokenized_stocks, get_factor_board, get_hl_whale_moves, get_hl_liquidation_risk, get_hl_positions) also take `detail`: `"compact"` answers a shorter page than the default one (fewer rows, numbers rounded to six significant digits, long free text cut, grids left out; every cut named in `trimmed`), `"full"` the whole route answer. get_liqmap and get_coverage keep their boolean form, where `true` means full. Since 1.1.0.
+Sixteen large tools (get_liqmap, get_turkey_premium, get_correlations, get_hl_whales, get_options_flow, get_funding_arbitrage, get_desk_notes, get_positioning, get_coverage, get_new_listings, get_venue_markets, get_tokenized_stocks, get_factor_board, get_hl_whale_moves, get_hl_liquidation_risk, get_hl_positions) also take `detail`: `"compact"` answers a shorter page than the default one (fewer rows, numbers rounded to four fractional digits at or above 1 and to four significant digits below it, long free text cut, grids left out; every cut named in `trimmed`), `"full"` the whole route answer. get_liqmap and get_coverage keep their boolean form, where `true` means full. Since 1.1.0.
 
 ## Account tools (alerts and watchlist)
 

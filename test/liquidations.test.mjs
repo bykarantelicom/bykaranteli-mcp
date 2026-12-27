@@ -156,14 +156,14 @@ test("a table without a row is zeros and an empty list; a body without the answe
   assert.match(busy.text, /returned HTTP 503.*Transient errors usually resolve on retry\.$/);
 });
 
-test("the schema is the one of 1.1.15: the name, the three parameters and their bounds", () => {
+test("the schema: the name, the three parameters and their bounds; a symbol's spelling is the handler's to read since 1.1.19", () => {
   const { def } = tools().get("get_liquidations");
   assert.deepEqual(Object.keys(def.inputSchema), ["symbol", "days", "limit"]);
   const ok = (key, v) => def.inputSchema[key].safeParse(v).success;
   assert.ok(ok("days", 1) && ok("days", 90) && !ok("days", 0) && !ok("days", 91) && !ok("days", 7.5));
   assert.ok(ok("limit", 1) && ok("limit", 400) && ok("limit", "30") && !ok("limit", 401) && !ok("limit", 0));
-  assert.ok(ok("symbol", "btc") && ok("symbol", " ETHUSDT ") && !ok("symbol", "not a symbol!!") && !ok("symbol", "B"));
-  assert.equal(def.inputSchema.symbol.safeParse(" eth ").data, "ETH");
+  assert.ok(ok("symbol", "btc") && ok("symbol", " ETHUSDT ") && ok("symbol", "H") && ok("symbol", "X".repeat(24)) && !ok("symbol", "X".repeat(25)) && !ok("symbol", " ") && !ok("symbol", ""));
+  assert.equal(def.inputSchema.symbol.safeParse(" eth ").data, "eth", "trimmed; the handler writes the name (liquidation-symbols.test.mjs)");
 });
 
 test("the four descriptions of 1.1.16 say what the routes do", () => {
@@ -173,7 +173,8 @@ test("the four descriptions of 1.1.16 say what the routes do", () => {
   assert.match(expiry, /taken from the expiries the answer lists/);
   assert.match(all.get("get_liquidation_leaderboard").def.inputSchema.days.description, /7, 14, 30, 60 or 90 \(default 30; any other value answers 30\)/);
   const etf = all.get("get_etf_flows").def.description;
-  assert.match(etf, /The record begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP; this tool reads the free dataset, which serves the newest 366 days of it\.$/);
+  /* 1.1.19: the first rows are where each series begins, not where its recording began; the description says both. */
+  assert.match(etf, /The series on file begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP \(series_since\); this tool reads the free dataset, which serves the newest 366 days of it\. provenance\.recorded_since is the day ByKaranteli's own daily recording of the asset began, and rows older than it are a backfill\.$/);
   assert.doesNotMatch(etf, /History by asset/);
   const tokenized = all.get("get_tokenized_stocks").def.description;
   assert.match(tokenized, /unit says of what \(token: one wrapper token; share: one share\), while premium_pct is per share either way/);

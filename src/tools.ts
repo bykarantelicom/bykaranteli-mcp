@@ -116,19 +116,28 @@ type ToolResult = {
  * API path, the answer's own timestamp, fetch time, venues, full or sampled
  * coverage, stale feeds, first recorded day and the proof page, each only
  * when the answer carries it. The page map (stems whose page has another
- * name) moved there as well. */
-function provenanceFor(data: unknown, path: string, page?: string) {
-  return buildProvenance(data, { apiPath: path, sourcePage: `${PUBLIC_URL}${page ?? pageForApiPath(path)}`, fetchedAt: new Date().toISOString() });
+ * name) moved there as well. chartSymbol (1.1.19): the symbol a handler
+ * filtered the answer to when the request does not carry it, so that
+ * chart_url opens on that symbol while api_path stays the request made. */
+function provenanceFor(data: unknown, path: string, page?: string, chartSymbol?: string) {
+  return buildProvenance(data, { apiPath: path, sourcePage: `${PUBLIC_URL}${page ?? pageForApiPath(path)}`, fetchedAt: new Date().toISOString(), chartSymbol });
 }
 
 function withProvenance(data: unknown, path: string): unknown {
   if (!data || typeof data !== "object" || Array.isArray(data)) return data;
   const record = data as Record<string, unknown>;
+  const provenance = provenanceFor(record, path);
+  /* 1.1.19 (27 Dec 2026): generatedAt is the route's own time under whichever name it gives it, and is left out when
+   * the route gives none. Until 1.1.18 the moment of the call stood in for it: a route read once a day and stamped
+   * as_of (the leverage ladders: 05:01 UTC) carried the time of the request at the top of its answer (21:28 UTC) and
+   * its own in the provenance block, two times for one reading, and a route without any stamp looked seconds old
+   * whatever the age of its rows. The moment of the call has its own name, provenance.fetched_at. */
+  const at = typeof record.generatedAt === "string" ? record.generatedAt : provenance.generated_at;
   return {
     ...record,
-    generatedAt: typeof record.generatedAt === "string" ? record.generatedAt : new Date().toISOString(),
+    ...(at !== null ? { generatedAt: at } : {}),
     source: typeof record.source === "string" ? record.source : `${PUBLIC_URL}${pageForApiPath(path)}`,
-    provenance: provenanceFor(record, path),
+    provenance,
   };
 }
 
@@ -270,6 +279,25 @@ function normalizeSymbol(raw: string): string {
   return expanded;
 }
 
+/** A symbol the way the liquidation record writes it (1.1.19): the venues' contract names, which can hold a dash
+ * (B-MONEYUSDT) or Han characters, so normalizeSymbol above does not serve here (it strips every dash and takes letters
+ * and digits alone). Upper case, without spaces, slashes and underscores. A venue's own spelling of the USDT contract
+ * is read as the record's name: the dash of a trailing -USDT is a separator and goes, and so does a -SWAP behind it
+ * (BTC-USDT-SWAP is BTCUSDT). Any other dash is part of the name. A name that ends in a dash and another quote or
+ * contract word (BTC-USD, BTC-USDC, BTC-PERP) is refused: every name on file ends in USDT, and with USDT appended such
+ * a name would come back as zeros, which read as a quiet market. The last check is the route's own rule: what it
+ * refuses is not asked for. */
+const LIQUIDATION_SYMBOL_RE = /^[A-Z0-9\p{Script=Han}-]{2,24}$/u;
+const LIQUIDATION_OTHER_CONTRACT_RE = /-(?:USD|USDC|PERP|PERPETUAL|SWAP|FUTURES)$/;
+function liquidationSymbol(raw: string): string {
+  const s = raw.toUpperCase().replace(/[\s/_]+/g, "").replace(/-SWAP$/, "").replace(/-USDT$/, "USDT");
+  const expanded = s.endsWith("USDT") ? s : `${s}USDT`;
+  if (!s || LIQUIDATION_OTHER_CONTRACT_RE.test(s) || !LIQUIDATION_SYMBOL_RE.test(expanded)) {
+    throw new InputError(`"${raw}" is not a symbol the liquidation record can hold. Use a contract name like BTCUSDT, or a coin name like BTC.`);
+  }
+  return expanded;
+}
+
 server.registerTool(
   "get_market_indices",
   {
@@ -311,15 +339,12 @@ server.registerTool(
   {
     title: "Crypto liquidations: daily long/short totals per symbol and exchange",
     description:
-      "Call this when the user asks how much was liquidated in crypto futures, whether longs or shorts got flushed, or for liquidation history. Returns daily long and short liquidation totals in USD per symbol and exchange, recorded from ByKaranteli's own stream collectors on every liquidation venue it counts, listed on bykaranteli.com/coverage (recorded events, a floor, not estimates). One row per finalized UTC day, symbol and exchange; history begins 2026-07-30 and grows daily. Without symbol, rows holds the first 30 rows (newest day, largest first) while summary covers every matching row; pass symbol or limit (up to 400) for more rows.",
+      "Call this when the user asks how much was liquidated in crypto futures, whether longs or shorts got flushed, or for liquidation history. Returns daily long and short liquidation totals in USD per symbol and exchange, recorded from ByKaranteli's own stream collectors on every liquidation venue it counts, listed on bykaranteli.com/coverage (recorded events, a floor, not estimates). One row per finalized UTC day, symbol and exchange; history begins 2026-07-30 and grows daily. Without symbol, rows holds the first 30 rows (newest day, largest first) while summary covers every matching row; pass symbol or limit (up to 400) for more rows. When no row of a symbol is on file for the days asked, the note says so.",
     inputSchema: {
-      symbol: z
-        .string()
-        .trim()
-        .toUpperCase()
-        .regex(/^[A-Z0-9]{2,20}$/)
-        .optional()
-        .describe("Optional symbol filter like BTCUSDT or ETHUSDT. Omit for all symbols."),
+      /* 1.1.19: no pattern here; the handler reads the name. A JSON Schema pattern reaches a client without its flags, and
+       * one that runs a Unicode class without the u flag could refuse BTCUSDT itself. The old pattern (letters and digits)
+       * refused names the record can hold. */
+      symbol: z.string().trim().min(1).max(24).optional().describe("Optional symbol filter like BTCUSDT or ETHUSDT; a bare BTC works too. Omit for all symbols."),
       days: z.number().int().min(1).max(90).optional().describe("How many most recent days to return (default 7)."),
       limit: z.coerce.number().int().min(1).max(400).optional().describe("Optional. Rows to return, newest day first and largest first within a day (default 30 without symbol, 400 with one)."),
     },
@@ -329,7 +354,7 @@ server.registerTool(
     try {
       const wantDays = days ?? 7;
       /* Bare "BTC" is accepted like every other tool (audit P3 #414). */
-      const wantSymbol = symbol ? (symbol.endsWith("USDT") ? symbol : `${symbol}USDT`) : undefined;
+      const wantSymbol = symbol ? liquidationSymbol(symbol) : undefined;
       /* 0.35.0: 30 rows without a symbol (the 400-row page was 78k characters); a symbol keeps the old 400. */
       const MAX_ROWS = limit ?? (wantSymbol ? 400 : 30);
       /* 1.1.16: the route answers the question. Until 1.1.15 this tool downloaded the whole liquidations-daily
@@ -363,6 +388,12 @@ server.registerTool(
       const matched = num(d.rows_matched);
       const truncated = matched > rows.length;
       const baseNote = "Recorded from the counted venues' public liquidation feeds (the venue list and each feed's status: get_coverage); totals are a floor: a feed carries what its venue publishes (Binance at most one print per second per symbol) and a feed that drops misses prints until it reconnects. Live 24h view: " + PUBLIC_URL + "/liquidations";
+      /* 1.1.19: the route matches a name exactly and the record holds a row only where a liquidation was recorded, so
+       * zeros for a symbol have two readings the answer cannot tell apart: a contract with no recorded liquidation on
+       * these days, and a name the record does not hold. The note says both before a reader takes one for granted. */
+      const noRow = wantSymbol && matched === 0
+        ? `No row of ${wantSymbol} is on file for these days. Either no liquidation of it was recorded on them, or the record holds no contract of that name: names are the venues' contract names, like BTCUSDT, so check the spelling. `
+        : "";
       return ok({
         summary: {
           window_days: wantDays,
@@ -383,7 +414,7 @@ server.registerTool(
         truncated,
         note: truncated
           ? `rows is capped at ${rows.length} of ${matched} matching rows (largest first). Use summary.totals and summary.by_date for complete figures, or pass a symbol filter or limit up to 400. ` + baseNote
-          : baseNote,
+          : noRow + baseNote,
         source: `${PUBLIC_URL}/liquidations`,
         provenance: provenanceFor(d, path, "/liquidations"),
         ...(truncated ? { trimmed: [{ field: "rows", returned: rows.length, total: matched, more: "pass symbol, or limit up to 400" }] } : {}),
@@ -399,7 +430,7 @@ server.registerTool(
   {
     title: "US spot Bitcoin, Ethereum, Solana and XRP ETF daily flows",
     description:
-      "Call this when the user asks about Bitcoin, Ethereum, Solana or XRP spot ETF flows: daily net inflows or outflows, cumulative flow since launch, or total net assets of the US spot ETFs (IBIT, FBTC, ETHA, XRPC and the rest). Returns one row per finalized US trading day and asset with net inflow, total net assets, cumulative inflow since launch and value traded, all in USD. The record begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP; this tool reads the free dataset, which serves the newest 366 days of it.",
+      "Call this when the user asks about Bitcoin, Ethereum, Solana or XRP spot ETF flows: daily net inflows or outflows, cumulative flow since launch, or total net assets of the US spot ETFs (IBIT, FBTC, ETHA, XRPC and the rest). Returns one row per finalized US trading day and asset with net inflow, total net assets, cumulative inflow since launch and value traded, all in USD. The series on file begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP (series_since); this tool reads the free dataset, which serves the newest 366 days of it. provenance.recorded_since is the day ByKaranteli's own daily recording of the asset began, and rows older than it are a backfill.",
     inputSchema: {
       asset: z.enum(["BTC", "ETH", "SOL", "XRP"]).optional().describe("Filter to one asset (BTC, ETH, SOL or XRP). Omit for all."),
       days: z.number().int().min(1).max(400).optional().describe("How many most recent trading days to return (default 10)."),
@@ -410,6 +441,7 @@ server.registerTool(
     try {
       const d = (await fetchJson("/api/v1/public/datasets/etf-flows.json")) as {
         rows?: Array<Record<string, unknown>>;
+        meta?: unknown;
       };
       const rows = Array.isArray(d.rows) ? d.rows : [];
       const filtered = rows.filter((r) => !asset || String(r.asset) === asset);
@@ -425,14 +457,46 @@ server.registerTool(
         const a = String(r.asset);
         totals[a] = (totals[a] ?? 0) + (Number(r.net_inflow_usd) || 0);
       }
+      /* 1.1.19: api_path is the request made (the file takes no asset), the chart is the asked asset's. The file's own
+       * time, the first day of its 366 day window and the two days of each asset are passed on when it states them; the
+       * moment of the call is not offered as the file's time. */
+      const fileProvenance = provenanceFor(d, "/api/v1/public/datasets/etf-flows.json", "/etf", asset);
+      const meta: Rec = isRec(d.meta) ? d.meta : {};
+      const windowSince = typeof meta.history_since === "string" ? meta.history_since : undefined;
+      /* The two days of each asset, when the file states them: where its series begins (its first row) and the day
+       * ByKaranteli's own daily recording of it began. The assets entered the record on different days, and an asset's
+       * first capture filed the source's history as well, so neither the file's own recorded_since nor an asset's first
+       * row dates the recording of an asset that came later: XRP's first row is of 8 Sep 2026 and its recording began on
+       * 5 Oct 2026, while the file's began on 30 Jul 2026. A call for one asset states that asset's two days; a call for
+       * all of them states the file's and passes both maps on. */
+      const dayOf = (v: unknown): string | undefined => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : undefined);
+      const dayMap = (v: unknown): Record<string, string> =>
+        Object.fromEntries(Object.entries(isRec(v) ? v : {}).map(([a, d]) => [a, dayOf(d)]).filter(([, d]) => d !== undefined)) as Record<string, string>;
+      const seriesDays = dayMap(meta.series_since_by_asset);
+      const recordedDays = dayMap(meta.recorded_since_by_asset);
+      const fileRecordedDay = fileProvenance.recorded_since?.slice(0, 10);
+      const assetRecorded = asset ? recordedDays[asset] : undefined;
+      const provenance = assetRecorded !== undefined ? { ...fileProvenance, recorded_since: assetRecorded } : fileProvenance;
+      /* A row older than the day the recording of ITS asset began is a backfilled one (the file's day where the file
+       * names none for the asset). */
+      const backfilled = windowed.some((r) => {
+        const day = recordedDays[String(r.asset)] ?? fileRecordedDay;
+        return day !== undefined && typeof r.date === "string" && r.date < day;
+      });
+      const seriesSince = asset ? seriesDays[asset] : Object.keys(seriesDays).length > 0 ? seriesDays : undefined;
       return ok({
         rows: windowed,
         window_days: dates.length,
+        ...(windowSince !== undefined ? { window_since: windowSince } : {}),
+        ...(seriesSince !== undefined ? { series_since: seriesSince } : {}),
+        ...(!asset && Object.keys(recordedDays).length > 0 ? { recorded_since_by_asset: recordedDays } : {}),
         window_net_inflow_usd: totals,
         truncated: dates.length < new Set(filtered.map((r) => String(r.date))).size,
-        note: "Finalized US trading days only; a positive net_inflow_usd means the funds bought more of the asset than they sold that day. window_net_inflow_usd sums the returned window per asset.",
+        note: "Finalized US trading days only; a positive net_inflow_usd means the funds bought more of the asset than they sold that day. window_net_inflow_usd sums the returned window per asset."
+          + (backfilled ? " Rows dated before the day ByKaranteli's own daily recording of their asset began (provenance.recorded_since for one asset, recorded_since_by_asset for several) are a backfill: they were filed from the source's history, not recorded day by day." : ""),
+        ...(provenance.generated_at !== null ? { generatedAt: provenance.generated_at } : {}),
         source: `${PUBLIC_URL}/etf`,
-        provenance: provenanceFor(d, `/api/v1/public/datasets/etf-flows.json${asset ? `?asset=${asset}` : ""}`, "/etf"),
+        provenance,
       });
     } catch (err) {
       return fail(err);
@@ -469,7 +533,7 @@ server.registerTool(
             note: `${want} is not in the heatmap set. Tracked symbols: ${d.rows.map((r) => r.symbol).join(", ")}`,
           });
         }
-        return ok({ generatedAt: d.generatedAt, row, source: `${PUBLIC_URL}/heatmap`, provenance: provenanceFor(d, "/api/public/heatmap") });
+        return ok({ generatedAt: d.generatedAt, row, source: `${PUBLIC_URL}/heatmap`, provenance: provenanceFor(d, "/api/public/heatmap", undefined, want) });
       }
       return ok({ ...d, source: `${PUBLIC_URL}/heatmap`, provenance: provenanceFor(d, "/api/public/heatmap") });
     } catch (err) {
@@ -493,11 +557,12 @@ server.registerTool(
   async ({ symbol, detail }: { symbol?: string; detail?: Detail }) => {
     try {
       const d = (await fetchJson("/api/public/funding-arb")) as Record<string, unknown>;
-      const full = { ...d, source: `${PUBLIC_URL}/funding-arb`, provenance: provenanceFor(d, "/api/public/funding-arb") };
+      /* 1.1.19: the route has no symbol of its own, so the filtered call names it for the chart link. */
+      const want = symbol ? normalizeSymbol(symbol) : undefined;
+      const full = { ...d, source: `${PUBLIC_URL}/funding-arb`, provenance: provenanceFor(d, "/api/public/funding-arb", undefined, want) };
       const rows = list(d.rows).filter(isRec);
-      if (symbol) {
+      if (want) {
         /* A filtered call keeps every leg of that perp at every detail level. */
-        const want = normalizeSymbol(symbol);
         const row = rows.find((r) => r.symbol === want);
         if (!row) return ok({ generatedAt: d.generatedAt, note: `${want} is not on the funding arbitrage board. Symbols: ${rows.map((r) => String(r.symbol)).join(", ")}` });
         return okDetail("get_funding_arbitrage", detail, { ...full, rows: [row] });
@@ -862,8 +927,9 @@ server.registerTool(
   {
     title: "Tokenized stocks onchain: supply, premium to the real share, DEX pools and exchange pairs",
     description:
-      "Call this when the user asks about tokenized stocks or stock tokens (xStocks, Ondo, Robinhood stock tokens, Coinbase tokenized stocks on Base, Binance bStocks, Backpack, Gate gStocks, Reality, Superstate, Figure, Dinari dShares, Securitize): how much of a stock exists onchain, which issuer or chain holds the most, whether a wrapper trades above or below the real share, which DEX pools or exchanges trade it. Returns the board ByKaranteli refreshes every 10 minutes: per underlying the reference share price and its session, each wrapper (issuer, chain, price, premium_pct against a fresh reference, DEX liquidity and 24h volume from admitted pools, supply in shares and dollars, holders, status), tokenized spot pairs on the exchanges the board lists, the perpetual futures cross, and totals (supply by issuer and chain, DEX volume, median premium). Each wrapper's price_source names the price that valued its supply dollars (reference: the share's reference price; issuer_oracle: the issuer's own price for the token; wrapper: its own pool or exchange price; null: no dollars), and totals.priced_by counts the counted wrappers per level, unpriced included. Each wrapper also carries pool_fee_pct (the swap fee in percent of the pool that carries its premium, null when not on file) and premium_beyond_fee_pct (the part of its premium beyond that fee, 0 inside it): a gap inside a pool's own fee cannot be traded. On an exchange pair, price is the exchange's own quote and unit says of what (token: one wrapper token; share: one share), while premium_pct is per share either way; premium_pct is null, with the price kept, on a pair whose last price has stood still for an hour or more, on three readings or more without a rise in its 24 hour volume (unless the share's market is known to be closed), and on a pair whose quote reads as the share's price only in the other unit than its listing is filed under (unit is absent there). Wrappers come from issuer sources only, never from a name search. Without underlying, each stock lists its first 3 wrappers and 3 exchange pairs; pass underlying for all of them. Pass detail \"compact\" for a shorter page or \"full\" for the whole answer.",
+      "Call this when the user asks about tokenized stocks or stock tokens (xStocks, Ondo, Robinhood stock tokens, Coinbase tokenized stocks on Base, Binance bStocks, Backpack, Gate gStocks, Reality, Superstate, Figure, Dinari dShares, Securitize): how much of a stock exists onchain, which issuer or chain holds the most, whether a wrapper trades above or below the real share, which DEX pools or exchanges trade it. Returns the board ByKaranteli refreshes every 10 minutes: per underlying the reference share price and its session, each wrapper (issuer, chain, price, premium_pct against a fresh reference, DEX liquidity and 24h volume from admitted pools, supply in shares and dollars, holders, status), tokenized spot pairs on the exchanges the board lists, the perpetual futures cross, and totals (supply by issuer and chain, DEX volume, median premium). Each wrapper's price_source names the price that valued its supply dollars (reference: the share's reference price; issuer_oracle: the issuer's own price for the token; wrapper: its own pool or exchange price; null: no dollars), and totals.priced_by counts the counted wrappers per level, unpriced included. Each wrapper also carries pool_fee_pct (the swap fee in percent of the pool that carries its premium, null when not on file) and premium_beyond_fee_pct (the part of its premium beyond that fee, 0 inside it): a gap inside a pool's own fee cannot be traded. On an exchange pair, price is the exchange's own quote and unit says of what (token: one wrapper token; share: one share), while premium_pct is per share either way; premium_pct is null, with the price kept, on a pair whose last price has stood still for an hour or more, on three readings or more without a rise in its 24 hour volume (unless the share's market is known to be closed), and on a pair whose quote reads as the share's price only in the other unit than its listing is filed under (unit is absent there). Wrappers come from issuer sources only, never from a name search. Without arguments the answer is a first page: the 10 stocks with the largest supply, the first 3 wrappers and 3 exchange pairs of each, a short note and the newest Sunday of the weekend series; every cut is named in trimmed. Pass underlying for every wrapper and pair of one stock, or top (up to 30) for more stocks. Pass view \"premium\" for two short lists instead of the board: above and below, the wrappers that stand furthest above and below the real share, ranked by premium_beyond_fee_pct, so a wrapper inside its pool's own fee is on neither list; exchange pairs are not in this ranking, and while the stock market is closed no premium is measured: both lists are empty and premium_state is \"closed\". Pass detail \"compact\" for a shorter page. detail \"full\" is the route's own answer with its whole note, every Sunday on file and every list whole: pass it with underlying or a small top (default 5 there), because a long board goes over the 100,000 character ceiling.",
     inputSchema: {
+      view: z.enum(["board", "premium"]).optional().describe("Optional. board (default): the board, stock by stock. premium: two short lists, the wrappers furthest above and furthest below the real share, ranked by the part of the premium beyond the pool's own fee."),
       underlying: z.string().regex(/^[A-Za-z0-9.]{1,16}$/).optional().describe("Stock ticker, e.g. TSLA; omit for the whole board."),
       /* Issuer ids mirror TOKENIZED_ISSUER_IDS in web/src/lib/tokenized-equities/meta.ts (the hosted tool reads that list
        directly; the package cannot import the web app, so a new issuer there needs a line here in the next release). */
@@ -872,39 +938,84 @@ server.registerTool(
         .optional()
         .describe("One issuer: xstocks, robinhood, coinbase, bstocks, ondo, backpack, gstocks, reality, superstate, figure, dinari or securitize; omit for every issuer."),
       chain: z.string().regex(/^[a-z]{2,12}$/).optional().describe("One chain, e.g. solana, base, bnb, robinhood, ethereum, ton, all (xStocks circulating) or cex (exchange pairs)."),
-      top: z.number().int().min(1).max(200).optional().describe("Rows by supply (default 10, max 200)."),
+      top: z.number().int().min(1).max(30).optional().describe("Board view: stocks by supply (default 10, max 30). Premium view: rows per list (default 10, max 30)."),
       detail: DETAIL,
     },
     annotations: READ_ONLY,
   },
-  async ({ underlying, issuer, chain, top, detail }: { underlying?: string; issuer?: string; chain?: string; top?: number; detail?: Detail }) => {
+  async ({ view, underlying, issuer, chain, top, detail }: { view?: "board" | "premium"; underlying?: string; issuer?: string; chain?: string; top?: number; detail?: Detail }) => {
     try {
+      const premium = view === "premium";
       const params = new URLSearchParams();
+      if (premium) {
+        params.set("view", "premium");
+        params.set("top", String(top ?? (wantsCompact(detail) ? 5 : 10)));
+      }
       if (underlying) params.set("underlying", underlying.toUpperCase());
       if (issuer) params.set("issuer", issuer);
       if (chain) params.set("chain", chain);
-      /* 0.35.0: 10 rows by default (20 full rows were 113k characters). */
-      params.set("top", String(top ?? (wantsFull(detail) ? 200 : wantsCompact(detail) ? 6 : 10)));
+      /* 0.35.0: 10 rows by default (20 full rows were 113k characters). 1.1.19: at most 30, and 5 for the whole answer of
+       * a board: 40 rows were 107,977 characters and detail "full" without underlying 881,983 (27 Dec 2026), both over the
+       * ceiling, so the caller read nothing but the ceiling note. */
+      if (!premium) params.set("top", String(top ?? (wantsCompact(detail) ? 6 : wantsFull(detail) && !underlying ? 5 : 10)));
       const path = `/api/public/tokenized-stocks?${params.toString()}`;
       const data = await fetchJson(path);
-      if (underlying || wantsFull(detail)) return okDetail("get_tokenized_stocks", detail, withProvenance(data, path));
+      if (premium) {
+        /* A site that does not know the view ignores the parameter and answers with the board. That is not the
+         * ranking asked for, and passing it on would hand the caller a board (or the ceiling note) under the name of
+         * two lists: the answer has to say which view it is. */
+        if (!isRec(data) || data.view !== "premium" || !Array.isArray(data.above) || !Array.isArray(data.below)) {
+          throw new Error(`${path} answered without the fields of the premium view`);
+        }
+        /* The route cuts the two lists itself; counts holds their length before the cut. */
+        return okDetail("get_tokenized_stocks", detail, compact(data, path, (rec, t) => {
+          const counts: Rec = isRec(rec.counts) ? rec.counts : {};
+          for (const side of ["above", "below"] as const) {
+            if (typeof counts[side] === "number") t.note(side, list(rec[side]).length, counts[side], "top up to 30");
+          }
+        }));
+      }
+      if (wantsFull(detail)) return ok(withProvenance(data, path));
       const N = wantsCompact(detail) ? 2 : 3;
       return okDetail("get_tokenized_stocks", detail, compact(data, path, (rec, t) => {
-        const kept = { wrappers: 0, cex: 0 };
-        const total = { wrappers: 0, cex: 0 };
-        rec.rows = list(rec.rows).map((r) => {
-          if (!isRec(r)) return r;
-          const out: Rec = { ...r };
-          for (const key of ["wrappers", "cex"] as const) {
-            const items = list(r[key]);
-            total[key] += items.length;
-            kept[key] += Math.min(items.length, N);
-            if (items.length > N) out[key] = items.slice(0, N);
+        if (!underlying) {
+          const kept = { wrappers: 0, cex: 0 };
+          const total = { wrappers: 0, cex: 0 };
+          rec.rows = list(rec.rows).map((r) => {
+            if (!isRec(r)) return r;
+            const out: Rec = { ...r };
+            for (const key of ["wrappers", "cex"] as const) {
+              const items = list(r[key]);
+              total[key] += items.length;
+              kept[key] += Math.min(items.length, N);
+              if (items.length > N) out[key] = items.slice(0, N);
+            }
+            return out;
+          });
+          t.note("rows[].wrappers", kept.wrappers, total.wrappers, "pass underlying for every wrapper of one stock");
+          t.note("rows[].cex", kept.cex, total.cex, "pass underlying for every exchange pair of one stock");
+        }
+        /* 1.1.19: 20,313 of the 43,686 characters of the default answer did not depend on top (27 Dec 2026): the route's
+         * note (10,131, longer with every release) and eight Sundays of the weekend series (5,940) among them. The route's
+         * short note stands in for the long one, and the newest Sunday for the series; both cuts are named. A route
+         * without note_short (an older site) keeps its long note. */
+        const short = rec.note_short;
+        if (typeof short === "string" && short && typeof rec.note === "string" && short.length < rec.note.length) {
+          t.note("note", short.length, rec.note.length, 'characters; detail "full" with underlying returns the route\'s whole note');
+          rec.note = short;
+        }
+        delete rec.note_short;
+        if (isRec(rec.weekend) && Array.isArray(rec.weekend.sundays)) {
+          /* One entry per Sunday and issuer; the newest day is read from the entries, not from their order. */
+          const sundays: unknown[] = rec.weekend.sundays;
+          const dayOf = (e: unknown): string => (isRec(e) && typeof e.sunday === "string" ? e.sunday : "");
+          const newest = sundays.map(dayOf).reduce((a, b) => (b > a ? b : a), "");
+          if (newest) {
+            const kept = sundays.filter((e) => dayOf(e) === newest);
+            t.note("weekend.sundays", kept.length, sundays.length, 'detail "full" with underlying returns every Sunday on file');
+            rec.weekend = { ...rec.weekend, sundays: kept };
           }
-          return out;
-        });
-        t.note("rows[].wrappers", kept.wrappers, total.wrappers, "pass underlying for every wrapper of one stock");
-        t.note("rows[].cex", kept.cex, total.cex, "pass underlying for every exchange pair of one stock");
+        }
       }, "rows"));
     } catch (err) {
       return fail(err);

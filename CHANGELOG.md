@@ -2,6 +2,29 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.19] - 2026-12-28
+
+74 tools. `get_tokenized_stocks` answers a shorter default page and ranks premiums; every answer's time and chart link say what was asked; `get_liquidations` takes every contract name its route takes.
+
+### Changed
+
+- Breaking: `get_tokenized_stocks` takes `top` up to 30 (it took 200) and its default page is shorter. Measured on 27 December 2026 at 21:28 UTC, the default answer was 43,686 characters and 20,313 of them did not depend on `top`: the route's note alone was 10,131 and eight Sundays of the weekend series 5,940. A call with `top` 40 or 200, and one with `detail: "full"` and no `underlying`, was over the 100,000 character ceiling (107,977, 408,685 and 881,983 characters) and returned nothing but the ceiling note. Now, unless `detail` is `"full"`, `note` is the route's short note and `weekend.sundays` holds the newest Sunday, with `underlying` too; both cuts are named in `trimmed` beside the cut wrappers and exchange pairs. `underlying` still returns every wrapper and pair of the stock. `detail: "full"` returns the route's answer whole, the long note and every Sunday included; without `underlying` it holds 5 stocks unless `top` says otherwise.
+- Breaking: `generatedAt` at the top of an answer is the route's own time, also when the route gives it under another name such as `as_of`, so it agrees with `provenance.generated_at`; an answer whose route states no time carries no `generatedAt`. Until 1.1.18 the moment of the call stood there whenever the route had no field of that exact name: measured on 27 December 2026, `get_leverage_tiers` carried `generatedAt` 21:28:16 UTC (the call) beside `provenance.generated_at` 05:01:36 UTC (the reading), and the default `get_tokenized_stocks` answer 21:28:36 UTC beside 21:20:35 UTC. The moment of the call has its own field, `provenance.fetched_at`.
+- `get_liquidations` says so at the start of `note` when no row of the symbol asked for is on file for the days asked: either no liquidation of it was recorded on those days, or the record holds no contract of that name. The zeros of such an answer cannot tell the two apart, and until now nothing said so.
+
+### Added
+
+- `get_tokenized_stocks` takes `view`. `board` is the default. `premium` answers two short lists, `above` and `below`: the wrappers that stand furthest above and below the real share, ranked by `premium_beyond_fee_pct`, the part of the premium beyond the pool's own fee. A wrapper inside its pool's fee is on neither list and exchange pairs are not ranked. `top` is the number of rows per list (default 10, up to 30), and `issuer`, `chain` and `underlying` narrow the ranking. While the stock market is closed no premium is measured: both lists are empty and `premium_state` is `"closed"`. An origin other than bykaranteli.com (`BYKARANTELI_BASE_URL`) has to serve the view; against one that answers with the board, the tool returns an error and not a board under the name of two lists.
+- `get_etf_flows` passes on `window_since`, the first day of the 366 day window the free dataset serves, `series_since`, the first day on file of the asset asked for (of each asset when none is asked), and `generatedAt` when the dataset states its own time. `provenance.recorded_since` is the day ByKaranteli's own daily recording began: of the asset asked for, and of the file when none is asked, with `recorded_since_by_asset` beside it. The assets entered the record on different days and an asset's first capture filed the source's history too, so the day of an asset is neither the file's nor that of the asset's first row (XRP: first row 8 September 2026, recorded from 5 October 2026). Until 1.1.18 the field carried the first day of the dataset's window (2025-12-26 on 27 December 2026). When a returned row is older than the day the recording of its asset began, the note says that such rows are a backfill.
+
+### Fixed
+
+- `chart_url` and `chart_image_url` of `get_funding_arbitrage` and `get_funding_heatmap` open on the symbol asked for. Measured on 27 December 2026, each of the two with `symbol: "SOL"` linked the chart of BTCUSDT: their routes take no symbol, and the link was built from the route alone.
+- `provenance.api_path` of `get_etf_flows` is the request the tool makes. With `asset: "SOL"` it said `etf-flows.json?asset=SOL` (measured on 27 December 2026), while the dataset takes no `asset` and the tool asked for it without one. The chart link stays on the asset asked for.
+- `get_liquidations` takes contract names with a dash or Han characters, as its route does. On 27 December 2026 `龙虾USDT` was refused by the parameter's pattern. The parameter carries no pattern any more, only a length; the tool reads the spelling (`btc/usdt`, `BTC-USDT`, `BTC-USDT-SWAP` and `BTC` are all `BTCUSDT`) and answers an input error for a name the record cannot hold, a name that ends in a dash and another quote or contract word included (`BTC-PERP`, `BTC-USD`): every name on file ends in USDT.
+- A symbol the chart cannot name (Han characters, a colon, a dot or a dash inside the name) gets no `chart_url`, instead of a link to another market. A separator inside one contract's name still reads as before: `BTC-USDT`, `BTC/USDT` and `BTC_USDT` are BTCUSDT.
+- `provenance.generated_at` also reads a time given in milliseconds as `as_of_ms`, a number or a string of digits, the way the BYK Data Layer states it, so `get_data_proof` carries the time of its answer.
+
 ## [1.1.18] - 2026-12-24
 
 74 tools. `get_cot_positioning` no longer calls the CFTC's report weekly; one title and one description.
