@@ -2,6 +2,14 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.20] - 2026-12-30
+
+74 tools. `get_hl_whales` and `get_hl_positions` no longer type the measured pace of the Hyperliquid position scan; they say where it is read.
+
+### Changed
+
+- The descriptions of `get_hl_whales` and `get_hl_positions` said the accounts outside the largest are read every 20 to 25 minutes, measured on 24 November 2026. Measured again on 30 December 2026, those accounts are read every 30 to 35 minutes: the list the scan reads (accounts with $250,000 or more in open positions together with the 1,000 largest by equity) grew from 2,771 to 3,762 accounts, and a pass still spends the same 1,600 requests. The largest accounts are still read every 5 minutes (in three passes watched on that day every account of that tier was taken in each pass). A description now says "the largest accounts every 5 minutes and the others in turn at the pace the venue's request limit allows", and that the answer's `note` gives the measured interval and its day. The route writes that note from the site's one constant, so the next measurement changes the answer without a release of this package. `note` is never trimmed: an answer carries it whole at every level of `detail`.
+
 ## [1.1.19] - 2026-12-28
 
 74 tools. `get_tokenized_stocks` answers a shorter default page and ranks premiums; every answer's time and chart link say what was asked; `get_liquidations` takes every contract name its route takes.
