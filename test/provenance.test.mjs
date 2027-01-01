@@ -118,6 +118,72 @@ test("get_etf_flows states an asset's own two days: where its series begins and 
   assert.equal(plain.provenance.recorded_since, "2026-07-30");
 });
 
+const YEARS_NOTE = " calendar_years is the net flow of each calendar year on file, from the whole record and not from the returned window: the sum of the finalized daily net flows of the year's US trading days (first_day to last_day). in_progress marks a year that can still gain a finalized day, so its total is so far; from_series_start marks the year the asset's series begins in, which is counted from first_day.";
+
+test("get_etf_flows passes on the calendar years the file states, and nothing when it states none", async () => {
+  const KEYS = ["year", "first_day", "last_day", "sessions", "net_inflow_usd", "in_progress", "from_series_start"];
+  const years = {
+    BTC: [
+      { year: 2025, first_day: "2025-05-20", last_day: "2025-12-31", sessions: 156, net_inflow_usd: 14170553928, in_progress: false, from_series_start: true },
+      { year: 2026, first_day: "2026-01-02", last_day: "2026-12-30", sessions: 250, net_inflow_usd: -7347077834, in_progress: true, from_series_start: false },
+    ],
+    SOL: [{ year: 2026, first_day: "2026-01-02", last_day: "2026-12-30", sessions: 250, net_inflow_usd: 0, in_progress: true, from_series_start: false }],
+    XRP: [{ year: 2026, first_day: "2026-09-08", last_day: "2026-12-30", sessions: 79, net_inflow_usd: 1250000, in_progress: true, from_series_start: true }],
+  };
+  const base = { history_since: "2025-12-26", as_of: "2026-12-31T04:10:00.000Z", recorded_since: "2026-12-23", recorded_since_by_asset: { BTC: "2026-12-23", SOL: "2026-12-23" } };
+  const etf = async (args, meta) => (await call("get_etf_flows", args, etfFile(meta))).answer;
+  const stated = { ...base, calendar_years_by_asset: years };
+
+  /* One asset: its array. Every asset: the map, in the file's order. Directly before the window's own sum. */
+  const btc = await etf({ asset: "BTC" }, stated);
+  assert.deepEqual(btc.calendar_years, years.BTC);
+  for (const y of btc.calendar_years) assert.deepEqual(Object.keys(y), KEYS);
+  const all = await etf({}, stated);
+  assert.deepEqual(all.calendar_years, years);
+  assert.deepEqual(Object.keys(all.calendar_years), ["BTC", "SOL", "XRP"]);
+  for (const answer of [btc, all]) {
+    assert.ok(answer.note.endsWith(YEARS_NOTE));
+    const keys = Object.keys(answer);
+    assert.equal(keys.indexOf("calendar_years"), keys.indexOf("window_net_inflow_usd") - 1);
+    assert.ok(keys.includes("calendar_years"));
+  }
+  assert.equal(Object.keys(all)[Object.keys(all).indexOf("calendar_years") - 1], "recorded_since_by_asset");
+
+  /* A year that is not well formed is dropped, a day is its first 10 characters, and no other key is copied. */
+  const good = years.BTC[1];
+  const { first_day: _day, ...noFirstDay } = good;
+  const bad = [{ ...good, year: "2026" }, noFirstDay, { ...good, in_progress: "yes" }, { ...good, net_inflow_usd: null }];
+  const mixed = { ...base, calendar_years_by_asset: { BTC: [...bad, { ...good, first_day: "2026-01-02T00:00:00.000Z", extra: 1 }], SOL: bad } };
+  const mixedAll = await etf({}, mixed);
+  assert.deepEqual(mixedAll.calendar_years, { BTC: [good] });
+  assert.deepEqual(Object.keys(mixedAll.calendar_years.BTC[0]), KEYS);
+  assert.equal("calendar_years" in (await etf({ asset: "SOL" }, mixed)), false, "no well formed year of the asked asset");
+
+  /* Nothing usable: no key and no word of it. */
+  for (const [args, meta] of [
+    [{}, { history_since: "2025-12-26" }],
+    [{ asset: "BTC" }, { history_since: "2025-12-26" }],
+    [{}, { ...base, calendar_years_by_asset: {} }],
+    [{}, { ...base, calendar_years_by_asset: "x" }],
+    [{ asset: "BTC" }, { ...base, calendar_years_by_asset: "x" }],
+    [{ asset: "ETH" }, stated],
+  ]) {
+    const answer = await etf(args, meta);
+    assert.equal("calendar_years" in answer, false);
+    assert.doesNotMatch(answer.note, /calendar_years/);
+  }
+
+  /* And nothing else moved: without the key the answer is the same one, less calendar_years and its sentence. The
+   * moment of the call is the one field that differs between two calls. */
+  for (const args of [{}, { asset: "BTC" }, { asset: "BTC", days: 1 }]) {
+    const { calendar_years: _years, ...rest } = await etf(args, stated);
+    const without = await etf(args, base);
+    const expected = { ...rest, note: rest.note.slice(0, -YEARS_NOTE.length), provenance: { ...rest.provenance, fetched_at: without.provenance.fetched_at } };
+    assert.deepEqual(without, expected);
+    assert.deepEqual(Object.keys(without), Object.keys(rest));
+  }
+});
+
 test("get_etf_flows does not offer the moment of the call as the file's time", async () => {
   /* The file as the site sent it on 27 Dec 2026: the window's first day and no time. */
   const { answer } = await call("get_etf_flows", {}, etfFile({ history_since: "2025-12-26" }));

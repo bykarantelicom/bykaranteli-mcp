@@ -430,7 +430,7 @@ server.registerTool(
   {
     title: "US spot Bitcoin, Ethereum, Solana and XRP ETF daily flows",
     description:
-      "Call this when the user asks about Bitcoin, Ethereum, Solana or XRP spot ETF flows: daily net inflows or outflows, cumulative flow since launch, or total net assets of the US spot ETFs (IBIT, FBTC, ETHA, XRPC and the rest). Returns one row per finalized US trading day and asset with net inflow, total net assets, cumulative inflow since launch and value traded, all in USD. The series on file begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP (series_since); this tool reads the free dataset, which serves the newest 366 days of it. provenance.recorded_since is the day ByKaranteli's own daily recording of the asset began, and rows older than it are a backfill.",
+      "Call this when the user asks about Bitcoin, Ethereum, Solana or XRP spot ETF flows: daily net inflows or outflows, cumulative flow since launch, or total net assets of the US spot ETFs (IBIT, FBTC, ETHA, XRPC and the rest). Returns one row per finalized US trading day and asset with net inflow, total net assets, cumulative inflow since launch and value traded, all in USD. The series on file begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP (series_since); this tool reads the free dataset, which serves the newest 366 days of it. provenance.recorded_since is the day ByKaranteli's own daily recording of the asset began, and rows older than it are a backfill. calendar_years gives the net flow of each calendar year on file per asset, from the whole record and not only the 366 day window, with the year in progress and the year a series begins in flagged.",
     inputSchema: {
       asset: z.enum(["BTC", "ETH", "SOL", "XRP"]).optional().describe("Filter to one asset (BTC, ETH, SOL or XRP). Omit for all."),
       days: z.number().int().min(1).max(400).optional().describe("How many most recent trading days to return (default 10)."),
@@ -484,16 +484,46 @@ server.registerTool(
         return day !== undefined && typeof r.date === "string" && r.date < day;
       });
       const seriesSince = asset ? seriesDays[asset] : Object.keys(seriesDays).length > 0 ? seriesDays : undefined;
+      /* 1.1.21: the net flow of each calendar year, when the file states it. The file serves the newest 366 days, so from
+       * 3 January 2027 the rows a call can reach no longer add up to the whole of 2026; the years therefore come from the
+       * file's meta, which counts them from the whole record. A year that is not well formed is dropped, and so is an
+       * asset left with none; a file that states no year leaves the answer as it was. */
+      const yearsOf = (v: unknown): Rec[] =>
+        (Array.isArray(v) ? v : []).flatMap((y: unknown) => {
+          if (!isRec(y)) return [];
+          const firstDay = dayOf(y.first_day);
+          const lastDay = dayOf(y.last_day);
+          if (!Number.isInteger(y.year) || firstDay === undefined || lastDay === undefined) return [];
+          if (!Number.isFinite(y.sessions) || !Number.isFinite(y.net_inflow_usd)) return [];
+          if (typeof y.in_progress !== "boolean" || typeof y.from_series_start !== "boolean") return [];
+          return [{
+            year: y.year,
+            first_day: firstDay,
+            last_day: lastDay,
+            sessions: y.sessions,
+            net_inflow_usd: y.net_inflow_usd,
+            in_progress: y.in_progress,
+            from_series_start: y.from_series_start,
+          }];
+        });
+      const yearsByAsset: Record<string, Rec[]> = Object.fromEntries(
+        Object.entries(isRec(meta.calendar_years_by_asset) ? meta.calendar_years_by_asset : {})
+          .map(([a, v]): [string, Rec[]] => [a, yearsOf(v)])
+          .filter(([, years]) => years.length > 0),
+      );
+      const calendarYears = asset ? yearsByAsset[asset] : Object.keys(yearsByAsset).length > 0 ? yearsByAsset : undefined;
       return ok({
         rows: windowed,
         window_days: dates.length,
         ...(windowSince !== undefined ? { window_since: windowSince } : {}),
         ...(seriesSince !== undefined ? { series_since: seriesSince } : {}),
         ...(!asset && Object.keys(recordedDays).length > 0 ? { recorded_since_by_asset: recordedDays } : {}),
+        ...(calendarYears !== undefined ? { calendar_years: calendarYears } : {}),
         window_net_inflow_usd: totals,
         truncated: dates.length < new Set(filtered.map((r) => String(r.date))).size,
         note: "Finalized US trading days only; a positive net_inflow_usd means the funds bought more of the asset than they sold that day. window_net_inflow_usd sums the returned window per asset."
-          + (backfilled ? " Rows dated before the day ByKaranteli's own daily recording of their asset began (provenance.recorded_since for one asset, recorded_since_by_asset for several) are a backfill: they were filed from the source's history, not recorded day by day." : ""),
+          + (backfilled ? " Rows dated before the day ByKaranteli's own daily recording of their asset began (provenance.recorded_since for one asset, recorded_since_by_asset for several) are a backfill: they were filed from the source's history, not recorded day by day." : "")
+          + (calendarYears !== undefined ? " calendar_years is the net flow of each calendar year on file, from the whole record and not from the returned window: the sum of the finalized daily net flows of the year's US trading days (first_day to last_day). in_progress marks a year that can still gain a finalized day, so its total is so far; from_series_start marks the year the asset's series begins in, which is counted from first_day." : ""),
         ...(provenance.generated_at !== null ? { generatedAt: provenance.generated_at } : {}),
         source: `${PUBLIC_URL}/etf`,
         provenance,

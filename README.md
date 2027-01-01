@@ -97,7 +97,7 @@ Requires Node.js 20 or newer (1.0.0; the 0.x releases ran on 18). On an older No
 | `get_liquidation_leaderboard` | "What was the biggest liquidation today?", "When do liquidations cluster, Asia or US hours?" |
 | `get_insurance_funds` | "How big is the Binance insurance fund?", "Did any exchange insurance fund shrink this week?" |
 | `get_tokenized_stocks` | "How much tokenized Tesla exists onchain?", "Which tokenized stock trades furthest from the real share?" (`view: "premium"`), "Which price valued this wrapper's supply?" (`price_source`, `totals.priced_by`) |
-| `get_etf_flows` | "Did the Bitcoin ETFs buy or sell yesterday?", "Cumulative ETH ETF inflow?", "XRP ETF flows this week?" |
+| `get_etf_flows` | "Did the Bitcoin ETFs buy or sell yesterday?", "Cumulative ETH ETF inflow?", "XRP ETF flows this week?", "Net flow of the Bitcoin ETFs in 2026?" |
 | `get_cot_positioning` | "Are hedge funds long or short Bitcoin?", "What did the COT report show?" |
 | `get_options_snapshot` | "Where are the BTC option walls?", "What is DVOL / the zero-gamma level?" |
 | `get_coinbase_premium` | "Are US investors buying Bitcoin?", "What does the basis trade pay?" |

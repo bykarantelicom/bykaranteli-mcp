@@ -2,6 +2,14 @@
 
 Notable changes to the `bykaranteli-mcp` package. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Dates are UTC and come from the git tag of each release (the version commit where no tag exists). The tool count is the number of tools the server registers in that release.
 
+## [1.1.21] - 2027-01-01
+
+74 tools. `get_etf_flows` passes on the net flow of each calendar year.
+
+### Added
+
+- `get_etf_flows` returns `calendar_years` when the dataset states it: the net flow of each calendar year on file, for the asset asked for (an array, oldest year first) or for every asset (a map) when none is asked. A year is the sum of the finalized daily net flows of its US trading days and carries `first_day`, `last_day`, `sessions`, `net_inflow_usd`, `in_progress` (the year can still gain a finalized day, so its total is so far) and `from_series_start` (the year the asset's series begins in: it is counted from `first_day`, not from the year's first trading day). The years come from the whole record and not from the returned window: the free dataset serves the newest 366 days, so from 3 January 2027 the rows a call can reach no longer add up to the whole of 2026. A provisional session is in no year. Against a site that does not state the years the answer is what 1.1.20 gave.
+
 ## [1.1.20] - 2026-12-30
 
 74 tools. `get_hl_whales` and `get_hl_positions` no longer type the measured pace of the Hyperliquid position scan; they say where it is read.

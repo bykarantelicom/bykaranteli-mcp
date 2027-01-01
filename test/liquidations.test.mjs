@@ -174,7 +174,9 @@ test("the four descriptions of 1.1.16 say what the routes do", () => {
   assert.match(all.get("get_liquidation_leaderboard").def.inputSchema.days.description, /7, 14, 30, 60 or 90 \(default 30; any other value answers 30\)/);
   const etf = all.get("get_etf_flows").def.description;
   /* 1.1.19: the first rows are where each series begins, not where its recording began; the description says both. */
-  assert.match(etf, /The series on file begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP \(series_since\); this tool reads the free dataset, which serves the newest 366 days of it\. provenance\.recorded_since is the day ByKaranteli's own daily recording of the asset began, and rows older than it are a backfill\.$/);
+  assert.match(etf, /The series on file begins 2025-05-20 for BTC and ETH, 2025-10-28 for SOL and 2026-09-08 for XRP \(series_since\); this tool reads the free dataset, which serves the newest 366 days of it\. provenance\.recorded_since is the day ByKaranteli's own daily recording of the asset began, and rows older than it are a backfill\./);
+  /* 1.1.21: the last sentence says what calendar_years is. */
+  assert.match(etf, / calendar_years gives the net flow of each calendar year on file per asset, from the whole record and not only the 366 day window, with the year in progress and the year a series begins in flagged\.$/);
   assert.doesNotMatch(etf, /History by asset/);
   const tokenized = all.get("get_tokenized_stocks").def.description;
   assert.match(tokenized, /unit says of what \(token: one wrapper token; share: one share\), while premium_pct is per share either way/);

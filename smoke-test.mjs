@@ -154,6 +154,11 @@ check(
   !etf.isError && etf.text.includes("net_inflow_usd") && etf.text.includes("BTC"),
   etf.text.slice(0, 80).replace(/\n/g, " "),
 );
+check(
+  "get_etf_flows(BTC) calendar_years",
+  !etf.isError && etf.text.includes('"calendar_years"') && etf.text.includes('"from_series_start"'),
+  etf.text.slice(0, 80).replace(/\n/g, " "),
+);
 
 const heat = await call("get_funding_heatmap", { symbol: "btc" });
 check(
