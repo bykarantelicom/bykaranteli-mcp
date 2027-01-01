@@ -523,7 +523,7 @@ server.registerTool(
         truncated: dates.length < new Set(filtered.map((r) => String(r.date))).size,
         note: "Finalized US trading days only; a positive net_inflow_usd means the funds bought more of the asset than they sold that day. window_net_inflow_usd sums the returned window per asset."
           + (backfilled ? " Rows dated before the day ByKaranteli's own daily recording of their asset began (provenance.recorded_since for one asset, recorded_since_by_asset for several) are a backfill: they were filed from the source's history, not recorded day by day." : "")
-          + (calendarYears !== undefined ? " calendar_years is the net flow of each calendar year on file, from the whole record and not from the returned window: the sum of the finalized daily net flows of the year's US trading days (first_day to last_day). in_progress marks a year that can still gain a finalized day, so its total is so far; from_series_start marks the year the asset's series begins in, which is counted from first_day." : ""),
+          + (calendarYears !== undefined ? " calendar_years is the net flow of each calendar year on file, from the whole record and not from the returned window: the sum of the finalized daily net flows of the year's US trading days (first_day to last_day). in_progress marks a year that can still gain a finalized day: its total then runs through last_day and is not final; from_series_start marks the year the asset's series begins in, which is counted from first_day." : ""),
         ...(provenance.generated_at !== null ? { generatedAt: provenance.generated_at } : {}),
         source: `${PUBLIC_URL}/etf`,
         provenance,

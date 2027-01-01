@@ -118,7 +118,7 @@ test("get_etf_flows states an asset's own two days: where its series begins and 
   assert.equal(plain.provenance.recorded_since, "2026-07-30");
 });
 
-const YEARS_NOTE = " calendar_years is the net flow of each calendar year on file, from the whole record and not from the returned window: the sum of the finalized daily net flows of the year's US trading days (first_day to last_day). in_progress marks a year that can still gain a finalized day, so its total is so far; from_series_start marks the year the asset's series begins in, which is counted from first_day.";
+const YEARS_NOTE = " calendar_years is the net flow of each calendar year on file, from the whole record and not from the returned window: the sum of the finalized daily net flows of the year's US trading days (first_day to last_day). in_progress marks a year that can still gain a finalized day: its total then runs through last_day and is not final; from_series_start marks the year the asset's series begins in, which is counted from first_day.";
 
 test("get_etf_flows passes on the calendar years the file states, and nothing when it states none", async () => {
   const KEYS = ["year", "first_day", "last_day", "sessions", "net_inflow_usd", "in_progress", "from_series_start"];
