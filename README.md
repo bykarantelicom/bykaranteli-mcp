@@ -1,7 +1,5 @@
 # bykaranteli-mcp
 
-[![bykarantelicom/bykaranteli-mcp MCP server](https://glama.ai/mcp/servers/bykarantelicom/bykaranteli-mcp/badges/score.svg)](https://glama.ai/mcp/servers/bykarantelicom/bykaranteli-mcp) [![ByKaranteli MCP connector](https://glama.ai/mcp/connectors/com.bykaranteli/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.bykaranteli/mcp)
-
 MCP (Model Context Protocol) server for **live crypto derivatives data**: funding rates, cross-exchange funding arbitrage, open interest pressure, liquidations, options, ETF flows, Fear & Greed and BTC dominance.
 
 74 read-only and account tools over the public JSON API of [bykaranteli.com](https://bykaranteli.com/developers): the market data tools only read, and the alert and watchlist tools act on your own account through your key ([Account tools](#account-tools-alerts-and-watchlist)). Since 2026-09-10 the API asks programs for an account key: a **free key** comes with any verified account at <https://bykaranteli.com/dashboard/api> (30 requests a minute and 15,000 a month, public depth), and the Builder, Business and Scale plans raise the rate and the monthly fair use and unlock member depth (LiqMap on seven timeframes, 5-minute series) and a monthly allowance of x402 catalog calls within each plan's history window ([Plans and paid depth](#plans-and-paid-depth)). Set it as `BYKARANTELI_API_KEY`. Coverage differs by tool, and each tool's description says what it reads. Funding arbitrage, liquidations, order book depth, options, positioning and insurance funds are cross-venue: they read every exchange their board lists on bykaranteli.com/coverage. The per-symbol boards follow the most traded Binance USDT-M perpetuals.
@@ -237,3 +235,5 @@ include answers `x402_allowance_used`, `history_window` or `raw_tier_required`, 
 route the plan does not carry answers `tier_required` (bulk exports start at Business):
 pay it with a prepaid key in `x-api-key` while the account key stays in
 `Authorization: Bearer`, or without the account key from a wallet.
+
+[![bykarantelicom/bykaranteli-mcp MCP server](https://glama.ai/mcp/servers/bykarantelicom/bykaranteli-mcp/badges/score.svg)](https://glama.ai/mcp/servers/bykarantelicom/bykaranteli-mcp) [![ByKaranteli MCP connector](https://glama.ai/mcp/connectors/com.bykaranteli/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.bykaranteli/mcp)
